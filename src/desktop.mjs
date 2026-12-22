@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { base, config, putConfig, Store, uuid } from './store.mjs';
 import { Client, peerFolder } from './client.mjs';
+import { ProjectArchive,downloadProject } from './archive.mjs';
+import {stageUpdate,applyUpdate,acknowledge} from './update.mjs';
 import { Host } from './host.mjs';
 import { AppServer } from './codex.mjs';
 import { request, serve, addresses, newKey, pairingCode, parsePair } from './net.mjs';
@@ -51,7 +53,7 @@ export class Desktop {
     this.pairClient=new PairClient(home,event);
   }
   get peer(){return config(this.home,'peer');}
-  get active(){return this.receiver?.host.active;}
+  get active(){return this.receiver?.host.active||this.receiver?.archive.active;}
   state(){
     const previous=config(this.home,'host');
     const receiver=this.receiver;
@@ -63,12 +65,13 @@ export class Desktop {
       plugin:plugin?.version||'',task:this.active?.id||''
     };
   }
-  approve({id,prompt,signal}){
-    if(this.grants.has(id)||this.trustDevice)return true;
+  approve({id,prompt,signal,archive=false}){
+    if(!archive&&(this.grants.has(id)||this.trustDevice))return true;
     return new Promise(resolve=>{
       const token=randomUUID();
       const finish=choice=>{
         signal.removeEventListener('abort',abort);
+        if(archive&&choice!=='once')choice='deny';
         if(choice==='session')this.grants.add(id);
         this.pending=null;
         resolve(choice==='once'||choice==='session');
@@ -77,7 +80,7 @@ export class Desktop {
       const abort=()=>finish('deny');
       this.pending={token,finish};
       signal.addEventListener('abort',abort,{once:true});
-      this.event('confirm',{token,id,prompt,write:this.receiver.host.write});
+      this.event('confirm',{token,id,prompt,archive,write:this.receiver.host.write});
     });
   }
   async invite(){
@@ -127,9 +130,15 @@ export class Desktop {
       const grants=this.grants;
       grants.clear();
       let host;
+      const archive=new ProjectArchive(root,this.home,x=>this.approve(x),
+        (text,done=false)=>this.event('zipActivity',{text,done}));
       server=await serve(scope,cmd=>{
         if(this.receiver?.server!==server)throw Error('本机已停止接收。');
-        if(cmd.op==='ask'&&this.pairPending)throw Error('请先处理配对请求。');
+        if(cmd.op==='info')return {...host.handle(cmd),projectZip:1,busy:!!this.active};
+        if((cmd.op==='ask'||cmd.op==='zipStart')&&(this.pairPending||archive.active))
+          throw Error('请先处理配对或项目传输请求。');
+        if(cmd.op==='zipStart'&&host.active)throw Error('请等当前任务完成再下载项目。');
+        if(['zipStart','zipStatus','zipRead','zipEnd'].includes(cmd.op))return archive.handle(cmd);
         const r=host.handle(cmd);
         if(cmd.op==='ask')this.event('activity',{id:r.id,status:r.status});
         return r;
@@ -147,7 +156,7 @@ export class Desktop {
       if(this.closing)throw Error('窗口已关闭');
       putConfig(this.home,'host',{key,ip,root,desktop:true,scoped:true,paired:key===prev?.key&&!!prev?.paired});
       this.trustDevice=trust===true&&key===prev?.key&&prev?.paired===true;
-      const state=this.receiver={scope,root,server,host,db,watcher};
+      const state=this.receiver={scope,root,server,host,db,watcher,archive};
       if(watcher){
         let reading=false;
         state.interval=setInterval(async()=>{
@@ -177,6 +186,7 @@ export class Desktop {
     clearInterval(r.interval);
     r.server.close();r.server.disconnect();
     this.grants.clear();
+    await r.archive.close();
     await r.host.shutdown();
     await r.watcher?.close();
     r.db.close();
@@ -210,6 +220,27 @@ export class Desktop {
   }
   async handle(op,p={}){
     switch(op){
+      case 'queueUpdate':
+        if(this.update||this.receiver||this.starting||this.pairClient.socket||this.sending||this.sampling||this.jobs.size)
+          throw Error('请先结束接收、配对和传输。');
+        this.update=stageUpdate(process.env.LAN_AGENT_UI,this.home,p);
+        return true;
+      case 'updateReady':{
+        const id=process.env.LAN_AGENT_RESTART_ID;
+        if(!id)throw Error('没有待确认的更新。');
+        delete process.env.LAN_AGENT_RESTART_ID;
+        acknowledge(this.home,id);
+        const messages=[];
+        if(this.state().plugin){
+          try{await installPlugin();messages.push('请重启 Codex。');}
+          catch{messages.push('请在插件管理中重新安装 Codex 插件。');}
+        }
+        if(fs.existsSync(path.join(this.home,'deepseek-bundle','package.json'))){
+          try{await this.handle('deepseek');messages.push('请重启 Harness 并核对插件版本。');}
+          catch{messages.push('请重新生成 DeepSeek 插件。');}
+        }
+        return messages.join(' ');
+      }
       case 'state':return this.state();
       case 'start':return this.start(p);
       case 'stop':await this.stop();return this.state();
@@ -222,7 +253,10 @@ export class Desktop {
         if(this.pairPending&&p.token===this.pairPending.token){this.pairPending.finish(p.choice);return true;}
         if(!this.pending||p.token!==this.pending.token)throw Error('这条请求已失效。');
         this.pending.finish(p.choice);return true;
-      case 'cancelLocal':this.active?.controller.abort();return true;
+      case 'cancelLocal':
+        if(this.receiver?.archive.active)await this.receiver.archive.close();
+        else this.active?.controller.abort();
+        return true;
       case 'revoke':this.grants.clear();this.trustDevice=false;return true;
       case 'pair':{
         const peer=parsePair(p.code);
@@ -298,6 +332,14 @@ export class Desktop {
           }finally{this.jobs.delete(p.file);}
         });
       }
+      case 'projectZip':return this.useClient(async c=>{
+        const controller=new AbortController();
+        if(this.jobs.size)throw Error('请等待当前下载结束。');
+        this.jobs.set('zip',controller);
+        try{return await downloadProject(c.request,p.target,controller.signal,
+          (phase,bytes,size)=>this.event('zipProgress',{phase,bytes,size}));}
+        finally{this.jobs.delete('zip');}
+      });
       case 'cancelDownloads':for(const j of this.jobs.values())j.abort();return true;
       case 'recordsFolder':{
         const dir=path.join(this.home,p.kind==='inbox'?'inbox':'mirror');
@@ -327,6 +369,7 @@ function run(){
     await app.handle('abortSend');
     await app.handle('cancelDownloads');
     await app.stop();
+    if(app.update)await applyUpdate(app.update);
     process.exit(0);
   });
 }

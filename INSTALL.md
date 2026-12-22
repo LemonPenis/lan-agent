@@ -1,4 +1,4 @@
-# LAN Agent 0.4.0 安装手册（供本机代理使用）
+# LAN Agent 0.5.0 安装手册（供本机代理使用）
 
 用户说“帮我把这个仓库里的插件装到电脑上”时，在**当前这台电脑**完成以下流程。用代理自己的本机执行能力操作，用户无需输入命令。只安装用户需要的组件。普通浏览、代码审查和测试均不需要安装。
 
@@ -18,7 +18,7 @@
 
 - 在 Windows x64 上检查 `node --version`，需要 Node.js 24 或更高版本。还需要系统的 Windows PowerShell 和 .NET Framework 4.x。脚本调用系统 C# 编译器，不需要安装 npm 依赖。
 - Codex 控制端需要支持 `codex plugin`。接收端需要本机 Codex 通过 ChatGPT 登录，并支持实验性 `isolatedDynamicTools`。已测试 Codex CLI 0.179.0。若 PATH 中没有 codex，安装器也会查找 Windows 上的 OpenAI.Codex 应用。不要读取登录文件、索取密钥或自动切换账号。
-- B 端账号须支持 `gpt-6.3-astra` 的 `xhigh` 档位。0.4.0 启动接收时会核对可用模型，执行时再检查实际隔离线程，不会修改全局偏好或切换到其他模型。
+- B 端账号须支持 `gpt-6.3-astra` 的 `xhigh` 档位。从 0.4.0 起，启动接收时会核对可用模型，执行时再检查实际隔离线程，不会修改全局偏好或切换到其他模型。
 - A 若要发视频，请检查 `ffmpeg.exe` 和 `ffprobe.exe` 在 PATH 的同一目录或 `%ProgramFiles%\FFmpeg`。缺少时说明还需安装 FFmpeg，按用户权限处理。图片和文字聊天不需要这两个组件。
 - 从 [上游仓库](https://github.com/LemonPenis/lan-agent) 获取源码。已有对应检出目录时先核对来源、版本和本地修改，无需重复克隆。如需下载，可使用下面的 PowerShell 命令创建独立目录。不要将安装源码放入将要共享的项目文件夹。
 
@@ -68,6 +68,14 @@ node --version
 - 新装未配对时，`remote_status` 返回 `paired: false` 属正常结果。已配对时查询会连接对端。请在用户要求检查连接后调用。核对 `scope` 为 `project-files-v1`，`media` 为 `1`，`model` 为 `gpt-6.3-astra`，`effort` 为 `xhigh`。查状态不会创建聊天。
 - 真正验证新建对话时，先获得发送任务的授权。第一次调用 `remote_ask` 只传 `prompt`，保存返回的 `id`。如果是 `confirming`，需要 B 本机确认。如果是 `running`，用 `remote_sync` 和同一 `id` 等待。不要因超时重复发送。成功时返回 `completed`、对端回复和 `mirror` 本地记录路径。续聊使用原 `id`。
 - A 在“会话与文件 → 我发送的任务”查看，B 在“会话与文件 → 本机接收的任务”查看。DeepSeek 发起的任务不会自动写入 Codex 侧栏“远程项目”。[配对和首次对话示例](README.md#第一次连接)
+
+## 升级和下载
+
+- 0.4.x 或更早的窗口首次升级时，先正常关闭，沿用原安装目标执行上面的安装流程。可从[完整源码 ZIP](https://github.com/LemonPenis/lan-agent/archive/refs/heads/main.zip)解压到新目录，打开其中含 `package.json` 的目录。不要在旧代码上合并解压，也不要把源码 ZIP 当作可执行文件或 Harness 插件包。
+- 0.5.0 起，在每台电脑停止接收、完成传输并处理草稿，点窗口左下角 **一键更新**。程序从 `codeload.github.com` 获取上游的签名源码，经内置公钥和逐文件校验后使用本机 Windows PowerShell 及 .NET Framework 构建，在原位置更新当前程序并重启。版本相同或较旧时不会替换。只需保存源码时选 **插件管理 → 下载源码 ZIP**。
+- 保留配对和记录。新版启动后会尝试刷新已有的 Codex 插件及 DeepSeek 本地插件目录。重启使用中的客户端并按第 4 节复核，单独复制的程序请分别检查版本。接收端需手动重新开始接收。
+- 两端均升级后，A 可在 **会话与文件 → 我发送的** 打开当前连接，点 **下载项目 ZIP**。每次 B 单独批准才会发送。文件范围、排除项及容量限制见 [使用说明](README.md#一键更新和下载)。此操作只在独立窗口提供。
+- 若验证失败，不要跳过签名或改用来源不明的程序。检查网络、版本、可写目录和脚本运行策略，若上游尚未发布完整签名版本，保留当前版本。
 
 ## 维护和排查
 

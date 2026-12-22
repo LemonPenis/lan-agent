@@ -69,7 +69,7 @@ export class AppServer {
     });
   }
   async init(){
-    await this.call('initialize',{clientInfo:{name:'lan_agent',version:'0.4.0'},capabilities:{experimentalApi:true}});
+    await this.call('initialize',{clientInfo:{name:'lan_agent',version:'0.5.0'},capabilities:{experimentalApi:true}});
     this.send({method:'initialized'});
   }
   async checkLogin(){

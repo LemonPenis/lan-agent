@@ -39,6 +39,7 @@ namespace Lan {
   }
   void SetupChat(){
     SetupMedia();
+    Action("ProjectZip",DownloadProject);
     Get<DockPanel>("Conversation").SizeChanged+=(s,e)=>Show("Shortcut",e.NewSize.Width>505);
     Get<RadioButton>("Outbox").Checked+=(s,e)=>Get<ComboBox>("Kind").SelectedIndex=0;
     Get<RadioButton>("Inbox").Checked+=(s,e)=>Get<ComboBox>("Kind").SelectedIndex=1;
@@ -83,7 +84,7 @@ namespace Lan {
       }
     };
     poll.Tick+=async(s,e)=>{
-      if(closing||refreshing||sending||preparing)return;
+      if(closing||refreshing||sending||preparing||updating||downloading)return;
       if(!locked&&++ticks%4!=0)return;
       if(page=="Chat"&&!locked){
         try{
@@ -117,6 +118,7 @@ namespace Lan {
     Show("Composer",Outgoing&&paired&&!archived);
     Enable("Send",!locked&&!sending&&!preparing);
     Show("New",Outgoing);
+    Show("ProjectZip",Outgoing&&paired&&!archived);
     Enable("Auto",paired);
     if(!paired)Btn("New").Content="去连接电脑";else Btn("New").Content="＋ 新会话";
   }
@@ -265,6 +267,21 @@ namespace Lan {
       if(!String.IsNullOrEmpty(partialText))liveReply.Children.Add(Markdown(partialText));
     }
     if(follow)scroll.ScrollToEnd();else scroll.ScrollToVerticalOffset(previous);
+  }
+  async Task DownloadProject(){
+    if(archived||!paired||!Outgoing)throw new Exception("请切换到当前连接的新会话。");
+    if(downloading||sending||preparing||locked)throw new Exception("请等待当前任务或传输完成。");
+    var save=new Microsoft.Win32.SaveFileDialog{Title="保存对端共享项目",FileName="远程项目-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip",Filter="ZIP 压缩包|*.zip",DefaultExt=".zip",OverwritePrompt=false};
+    if(save.ShowDialog(win)!=true)return;
+    if(File.Exists(save.FileName))throw new Exception("该文件已存在，请选择新名称。");
+    downloading=true;Show("Transfer",true);Show("Reveal",false);Btn("Pause").Content="取消";
+    Label("FileProgress").Text="正在请求对端批准…";Get<ProgressBar>("Bar").IsIndeterminate=true;
+    Note("等待对方确认下载整个共享项目。");
+    try{
+      var result=await api.Call("projectZip",new{target=save.FileName});
+      lastDir=Path.GetDirectoryName((string)result.path);Show("Reveal",true);
+      Note("项目已保存  ·  "+result.count+" 个文件  ·  跳过 "+result.skipped+" 项  ·  "+result.path);
+    }finally{downloading=false;Show("Transfer",false);Btn("Pause").Content="暂停";Get<ProgressBar>("Bar").IsIndeterminate=false;}
   }
   async Task Download(string id,string group,string file){
     if(downloading)throw new Exception("请等待当前下载完成。");

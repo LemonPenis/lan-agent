@@ -15,7 +15,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
-[assembly:AssemblyVersion("0.4.0.0")]
+[assembly:AssemblyVersion("0.5.0.0")]
 [assembly:AssemblyProduct("LAN Agent")]
 [assembly:AssemblyTitle("LAN Agent · 远程项目")]
 
@@ -24,7 +24,7 @@ namespace Lan {
   readonly Window win;
   Bridge api;
   readonly DispatcherTimer poll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
-  bool invite,pairQuestion;
+  bool invite,pairQuestion,zipQuestion;
   readonly string[] pages={"Host","Pair","Chat","Plugin"};
   string page="Host", approval="";
   bool receiving,paired,legacy,installed,active,closing,ready;
@@ -127,6 +127,7 @@ namespace Lan {
     Action("CancelLocal",async()=>{await api.Call("cancelLocal");Note("已请求中止当前任务。");});
     Action("Revoke",async()=>{await api.Call("revoke");Show("Revoke",false);Note("所有会话已恢复逐次确认。");});
     SetupChat();
+    SetupUpdate();
     win.Loaded+=async(s,e)=>{
       try{
         api=new Bridge(win.Dispatcher);api.Notice+=OnNotice;
@@ -136,10 +137,17 @@ namespace Lan {
         if(paired&&!legacy)Get<RadioButton>("NavChat").IsChecked=true;
         Note(legacy?"请关闭旧版接收窗口。建议用新版重新配对，原有会话留在本机。":"本机不会自动接收任务。可在左侧选择工作方式。");
         poll.Start();
+        string restart=Environment.GetEnvironmentVariable("LAN_AGENT_RESTART_ID");
+        if(restart=="rollback")Note("更新未完成，已恢复原版本。",true);
+        else if(!String.IsNullOrEmpty(restart)){
+          Note("已更新至 "+Release.Current+"，正在同步本机插件…");
+          await Run(async()=>{string result=await api.Call("updateReady");Apply(await api.Call("state"));Note("已更新至 "+Release.Current+"。"+result);});
+        }
       }catch(Exception ex){MessageBox.Show(win,ex.Message,"LAN Agent");closing=true;win.Close();}
     };
     win.Closing+=async(s,e)=>{
       if(closing)return;
+      if(updating){e.Cancel=true;Note("正在验证或安装版本，请稍候。");return;}
       if((receiving||downloading||busy>0)&&!Confirm("退出会停止本机接收和当前操作。若要保留接收，请最小化窗口。确定退出？")){e.Cancel=true;return;}
       closing=true;poll.Stop();
       if(receiving&&api!=null){
@@ -199,9 +207,9 @@ namespace Lan {
     if(paired)Label("Direct").ToolTip="直连  ·  "+state.peer+"\n远程任务使用 GPT-6.3 Astra · 极高";
     Label("PeerInfo").Text=paired?"已保存配对，可检查连接状态。":"配对成功后，可以直接聊天或在 Codex 中调用插件。";
     Show("PeerActions",paired);
-    installed=(string)state.plugin=="0.4.0";
-    Label("PluginState").Text=installed?"已部署 0.4.0  ·  若工具未出现，可以重新安装后重启 Codex。":
-        ((string)state.plugin==""?"尚未部署  ·  只需在控制端安装。":"检测到本地版本 "+state.plugin+"，可更新到 0.4.0。");
+    installed=(string)state.plugin=="0.5.0";
+    Label("PluginState").Text=installed?"已部署 0.5.0  ·  若工具未出现，可以重新安装后重启 Codex。":
+        ((string)state.plugin==""?"尚未部署  ·  只需在控制端安装。":"检测到本地版本 "+state.plugin+"，可更新到 0.5.0。");
     Btn("Install").Content=installed?"重新安装":((string)state.plugin==""?"安装插件":"更新插件");
     UpdateComposer();
   }
@@ -235,14 +243,24 @@ namespace Lan {
   }
   void SetActive(bool on){active=on;Show("CancelLocal",on&&approval=="");}
   async Task Decide(string choice){
-    var token=approval;bool pairing=pairQuestion;
+    var token=approval;bool pairing=pairQuestion,zip=zipQuestion;
     await api.Call("decide",new{token,choice});
+    if(zip)return;
     if(choice=="session")Show("Revoke",true);
     if(pairing){Label("Activity").Text=choice=="deny"?"已拒绝配对。":choice=="session"?"已信任配对电脑，停止接收后恢复确认。":"已允许配对，等待任务。";return;}
     Label("Activity").Text=choice=="deny"?"已拒绝本次请求。":"Codex 正在处理任务…";
   }
   async void OnNotice(string name,dynamic data){
     if(closing)return;
+    if(name=="zipActivity"){
+      Label("Activity").Text=data.text;SetActive(!(bool)data.done);return;
+    }
+    if(name=="zipProgress"){
+      string phase=data.phase;double total=Convert.ToDouble(data.size),n=Convert.ToDouble(data.bytes);
+      var bar=Get<ProgressBar>("Bar");bar.IsIndeterminate=total<=0;if(total>0)bar.Value=100*n/total;
+      Label("FileProgress").Text=phase=="waiting"?"等待对端确认项目下载…":(phase=="packing"?"正在打包  ":"正在下载  ")+SizeOf(n)+" / "+SizeOf(total);
+      return;
+    }
     if(name=="upload"){
       Show("UploadPanel",true);
       bool waiting=data.waiting;
@@ -261,19 +279,22 @@ namespace Lan {
     }
     if(name=="confirm"||name=="pairConfirm"){
       pairQuestion=name=="pairConfirm";approval=data.token;
-      Label("ConfirmTitle").Text=pairQuestion?"确认附近电脑":"收到远程任务";
+      zipQuestion=!pairQuestion&&(bool)data.archive;
+      Show("Trust",!zipQuestion);
+      Label("ConfirmTitle").Text=zipQuestion?"允许下载整个共享项目？":pairQuestion?"确认附近电脑":"收到远程任务";
       Label("ExplainTrust").Text=pairQuestion?"仅在两边校验字样完全相同时允许。对方将能读取本次配对的记录和已发布文件。“允许并信任”在停止接收前免逐次确认。":"信任仅对当前会话有效，随时可恢复逐次确认。";
-      Btn("Allow").Content=pairQuestion?"配对并逐次确认":"允许一次";
+      if(zipQuestion)Label("ExplainTrust").Text="即使已经信任此电脑，每次整包下载也需要单独批准。";
+      Btn("Allow").Content=zipQuestion?"仅允许本次下载":pairQuestion?"配对并逐次确认":"允许一次";
       Btn("Trust").Content=pairQuestion?"允许并信任":"信任此会话";
       Field("Prompt").Text=pairQuestion?data.name+"  ·  "+data.ip+"\n\n核对  "+data.match:data.prompt;
       Field("Prompt").ScrollToHome();
-      Label("Scope").Text="GPT-6.3 Astra  ·  极高     "+Field("Folder").Text+((bool)data.write?"  ·  项目可写":"  ·  只读");
+      Label("Scope").Text=zipQuestion?Field("Folder").Text:"GPT-6.3 Astra  ·  极高     "+Field("Folder").Text+((bool)data.write?"  ·  项目可写":"  ·  只读");
       SetActive(!pairQuestion);Show("Confirm",true);Enable("Rail",false);Enable("Body",false);
       Get<RadioButton>("NavHost").IsChecked=true;
       if(win.WindowState==WindowState.Minimized)win.WindowState=WindowState.Normal;
       win.Activate();Btn("Deny").Focus();
     } else if(name=="dismiss"&&approval==(string)data.token){
-      approval="";Show("Confirm",false);Enable("Rail",true);Enable("Body",true);Field("Prompt").Clear();SetActive(!pairQuestion);pairQuestion=false;
+      approval="";Show("Confirm",false);Enable("Rail",true);Enable("Body",true);Field("Prompt").Clear();SetActive(!pairQuestion&&!zipQuestion);pairQuestion=false;zipQuestion=false;
     } else if(name=="activity"){
       var d=(IDictionary<string,object>)data;
       if(d.ContainsKey("status")){
@@ -295,10 +316,15 @@ namespace Lan {
   [STAThread] public static int Main(string[] args){
     try{
 #if PREVIEW
+      if(args.Length==2&&args[0]=="--verify"){
+        var release=args[1]=="--online"?Release.Fetch():new Release(File.ReadAllBytes(args[1]));
+        Console.WriteLine("Verified "+release.Version+" / newer: "+(release.Version>Release.Current)+" / build bytes: "+release.Build().Length);
+        return 0;
+      }
       new Shell().Preview(args[0]);return 0;
 #else
       bool owns;
-      using(var mutex=new Mutex(true,@"Local\LANAgent_Desktop_04",out owns)){
+      using(var mutex=new Mutex(true,@"Local\LANAgent_Desktop_05",out owns)){
         if(!owns){MessageBox.Show("LAN Agent 已经打开，请从任务栏切换到现有窗口。","LAN Agent");return 0;}
         var app=new Application();
         app.DispatcherUnhandledException+=(s,e)=>{MessageBox.Show(e.Exception.Message,"LAN Agent");e.Handled=true;};

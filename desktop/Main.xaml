@@ -67,7 +67,7 @@
        <Path Stroke="White" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"
         Data="M 4,12 L 1,12 1,1 15,1 15,5 M 9,8 L 22,8 22,19 9,19 Z M 1,17 L 5,17 5,8 9,8"/>
       </Border>
-      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.4.0"/></StackPanel>
+      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.5.0"/></StackPanel>
      </StackPanel>
      <RadioButton Name="NavHost" Style="{StaticResource Nav}" Tag="&#xE896;" Content="接收任务" IsChecked="True"/>
      <RadioButton Name="NavPair" Style="{StaticResource Nav}" Tag="&#xE968;" Content="连接电脑"/>
@@ -75,6 +75,7 @@
      <RadioButton Name="NavPlugin" Style="{StaticResource Nav}" Tag="&#xE74C;" Content="插件管理"/>
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom" Margin="10,0">
+     <Button Name="Update" Margin="0,0,0,16" Padding="7,8" ToolTip="检查 GitHub 上的新版，验证并自动更新当前窗口"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE895;" VerticalAlignment="Center" Foreground="#087568" Margin="0,0,8,0"/><TextBlock Name="UpdateLabel" Text="一键更新" Foreground="#087568" FontWeight="SemiBold"/></StackPanel></Button>
      <TextBlock Name="Machine" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,10"/>
      <TextBlock Name="HostBadge" Style="{StaticResource Small}" Text="●  接收已关闭"/>
      <TextBlock Name="PeerBadge" Style="{StaticResource Small}" Text="●  尚未配对"/>
@@ -186,6 +187,7 @@
      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,15">
       <Button DockPanel.Dock="Right" Name="New" Style="{StaticResource Primary}" Content="＋  新会话" Margin="10,0,0,0"/>
       <Button DockPanel.Dock="Right" Name="Sync" Padding="12,7"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="同步"/></StackPanel></Button>
+      <Button DockPanel.Dock="Right" Name="ProjectZip" Padding="12,7" Margin="0,0,10,0" ToolTip="请求对端将整个共享项目打包，保存到本机"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE896;" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="下载项目 ZIP"/></StackPanel></Button>
       <Button DockPanel.Dock="Right" Name="Reveal" Content="下载目录" Margin="0,0,8,0" Visibility="Collapsed"/>
       <TextBlock Style="{StaticResource H1}" Text="会话与文件" VerticalAlignment="Center"/>
      </DockPanel>
@@ -277,7 +279,12 @@
     </DockPanel>
     <ScrollViewer Name="PluginPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel>
      <TextBlock Style="{StaticResource H1}" Text="插件管理"/>
-     <TextBlock Style="{StaticResource Subtitle}" Text="在 Codex 原生聊天里发送任务、继续对话，或选择要下载的文件。"/>
+     <TextBlock Style="{StaticResource Subtitle}" Text="更新本机程序，或为 Codex 和 DeepSeek Harness 配置对话工具。"/>
+     <Border Style="{StaticResource Card}"><DockPanel>
+      <Button DockPanel.Dock="Right" Name="SourceZip" VerticalAlignment="Center" Margin="12,0,0,0" Content="下载源码 ZIP"/>
+      <StackPanel><TextBlock Style="{StaticResource H2}" Text="GitHub · LAN Agent"/>
+      <TextBlock Style="{StaticResource Small}" Margin="0,6,0,0" Text="点左下角“一键更新”安装新版，或单独保存完整源码。"/></StackPanel>
+     </DockPanel></Border>
      <Border Style="{StaticResource Card}"><StackPanel>
       <TextBlock Style="{StaticResource H2}" Text="远程项目 · LAN Agent"/>
       <TextBlock Name="PluginState" Style="{StaticResource Small}" Margin="0,8,0,16" Text="本机插件"/>

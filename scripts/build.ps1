@@ -53,7 +53,7 @@ foreach($size in $sizes) {
 }
 foreach($bytes in $images){$stream.Write($bytes)}
 $stream.Dispose()
-$flags=@('/nologo','/codepage:65001','/optimize+','/platform:x64','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Xaml.dll','/r:Microsoft.CSharp.dll','/r:System.Core.dll','/r:System.Drawing.dll',"/r:$fw\WPF\WindowsBase.dll","/r:$fw\WPF\PresentationCore.dll","/r:$fw\WPF\PresentationFramework.dll",'/resource:desktop/Main.xaml,Main.xaml',"/resource:$zipPath,payload.zip")
+$flags=@('/nologo','/codepage:65001','/optimize+','/platform:x64','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.Windows.Forms.dll','/r:System.Xaml.dll','/r:Microsoft.CSharp.dll','/r:System.Core.dll','/r:System.Drawing.dll',"/r:$fw\WPF\WindowsBase.dll","/r:$fw\WPF\PresentationCore.dll","/r:$fw\WPF\PresentationFramework.dll",'/resource:desktop/publisher.xml,publisher.xml','/resource:desktop/Main.xaml,Main.xaml',"/resource:$zipPath,payload.zip")
 $files=Get-ChildItem desktop -Filter '*.cs' -File | Select-Object -ExpandProperty FullName
 if($Preview) {
   & $compiler @flags '/define:PREVIEW' '/target:exe' "/out:$work\Preview.exe" @files

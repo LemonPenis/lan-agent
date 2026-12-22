@@ -21,5 +21,7 @@
 
 1. 核对远端、当前分支和待提交内容。仅提交本次相关的源代码、测试、插件模板和说明。保护用户原有改动。
 2. 版本更新完成后运行对应测试，核对变更，再将本次提交同步到 GitHub。禁止上传本机安装目录、配对凭据、会话、下载文件、日志、截图和测试用户配置。
-3. 推送前核对上游最新提交。遇到并发更新先检查差异，保留双方改动。不要强制推送。
-4. 确认 GitHub 分支已经指向所发提交，向维护者报告链接、验证结果和未验证项。若被权限或网络阻塞，说明尚未同步的内容。
+3. 正式版本必须包含同一次提交的签名清单。先暂存审核过的所有源码、测试和文档，再在原发布者的 Windows 账户运行 `./scripts/release.ps1`。该脚本签署 Git 暂存区的文件，发布私钥只保存在 Windows 用户密钥库。不要重新初始化或替换公钥。将 `updates/release.txt` 和 `updates/release.sig` 一并暂存。若又改了文件，重新签名。
+4. 运行 `npm test` 和 `./scripts/build.ps1 -Preview`。对暂存区执行 `git -c core.autocrlf=false archive --format=zip --prefix=lan-agent-main/ --output=dist/check.zip (git write-tree)`，再运行 `./dist/build/Preview.exe --verify dist/check.zip` 核验签名、文件及构建。若项目缺少对应的签名身份，不要声称可以自动更新。
+5. 推送前核对上游最新提交。遇到并发更新先检查差异，保留双方改动。不要强制推送。
+6. 用 `./dist/build/Preview.exe --verify --online` 核对 GitHub 下载的版本。确认 GitHub 分支已经指向所发提交，向维护者报告链接、验证结果和未验证项。若被权限或网络阻塞，说明尚未同步的内容。

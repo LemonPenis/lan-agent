@@ -82,6 +82,13 @@ namespace Lan {
      Field("Prompt").Text="请检查项目中本周的更新，整理出一份摘要。";
      Label("Scope").Text=@"C:\Example · 只读";
      Show("Confirm",true);Snap(dir,grid,"Prompt",892,598);
+     OnNotice("confirm",new {token="test",archive=true,write=false,prompt="对端请求下载当前项目的 ZIP 压缩包。\n\n18 个文件 · 21.62 MiB · 跳过 2 项\n包含项目内普通文件、图片、视频、输入及输出素材。已排除点开头的文件和目录、链接及部分常见密钥文件，其他文件可能含有私人信息。\n\n本次允许仅对这个压缩包有效。"});
+     if(!Shown("Confirm")||Shown("Trust")||!zipQuestion)throw new Exception("Unexpected ZIP approval controls");
+     Snap(dir,grid,"ZipPrompt",892,598);
+     OnNotice("dismiss",new {token="test"});
+     OnNotice("confirm",new {token="task",archive=false,write=false,prompt="检查项目"});
+     if(!Shown("Trust")||zipQuestion)throw new Exception("Chat trust unavailable");
+     Console.WriteLine("PASS: project ZIP requires separate one-time approval");
    }
    void Snap(string dir,FrameworkElement root,string name,int w,int h){
      root.Measure(new Size(w,h));root.Arrange(new Rect(0,0,w,h));root.UpdateLayout();
