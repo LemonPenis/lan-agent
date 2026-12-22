@@ -1,0 +1,255 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="LAN Agent  ·  远程项目" Width="1060" Height="760" MinWidth="900" MinHeight="640" WindowStartupLocation="CenterScreen"
+ FontFamily="Microsoft YaHei UI" FontSize="14" Background="#F7F9FC" Foreground="#162B3A" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+ <Window.Resources>
+  <SolidColorBrush x:Key="Accent" Color="#087568"/>
+  <SolidColorBrush x:Key="Faint" Color="#607487"/>
+  <Style TargetType="Button">
+   <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#233F50"/>
+   <Setter Property="Padding" Value="16,9"/><Setter Property="MinHeight" Value="37"/>
+   <Setter Property="BorderBrush" Value="#D5DFE7"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+     <Border x:Name="box" CornerRadius="7" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="#319988"/><Setter Property="Opacity" Value=".85"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".68"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".46"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="#1BAD99"/></Trigger>
+     </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="{StaticResource Accent}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="Nav" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="#476174"/><Setter Property="Margin" Value="0,2"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border x:Name="pill" CornerRadius="8" Background="Transparent">
+     <StackPanel Orientation="Horizontal" Margin="16,12">
+      <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Text="{TemplateBinding Tag}" Margin="0,0,13,0"/>
+      <ContentPresenter/>
+     </StackPanel>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="pill" Property="Background" Value="#F0F5F8"/></Trigger>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="pill" Property="Background" Value="#DFF2EC"/><Setter Property="Foreground" Value="#09675A"/><Setter Property="FontWeight" Value="Bold"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Card" TargetType="Border">
+    <Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="22,16"/>
+    <Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#DFE6EB"/><Setter Property="Margin" Value="0,0,0,15"/>
+  </Style>
+  <Style x:Key="H1" TargetType="TextBlock"><Setter Property="FontSize" Value="25"/><Setter Property="FontWeight" Value="Bold"/></Style>
+  <Style x:Key="H2" TargetType="TextBlock"><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="Bold"/></Style>
+  <Style x:Key="Small" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{StaticResource Faint}"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="22"/></Style>
+  <Style x:Key="Subtitle" TargetType="TextBlock" BasedOn="{StaticResource Small}"><Setter Property="Margin" Value="0,6,0,18"/></Style>
+  <Style TargetType="TextBox"><Setter Property="BorderBrush" Value="#CFDAE3"/><Setter Property="Padding" Value="10,6"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="MinHeight" Value="37"/><Setter Property="Background" Value="#FCFDFE"/></Style>
+  <Style TargetType="ComboBox"><Setter Property="Padding" Value="10,6"/><Setter Property="MinHeight" Value="37"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+ </Window.Resources>
+ <Grid Background="#F7F9FC" KeyboardNavigation.TabNavigation="Cycle">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="197"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Border Background="White" BorderThickness="0,0,1,0" BorderBrush="#DFE6EB">
+   <DockPanel Margin="15,25,15,19" Name="Rail">
+    <StackPanel DockPanel.Dock="Top">
+     <StackPanel Orientation="Horizontal" Margin="8,0,0,30">
+      <Border CornerRadius="11" Width="38" Height="38" Background="#087568">
+       <Path Stroke="White" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"
+        Data="M 4,12 L 1,12 1,1 15,1 15,5 M 9,8 L 22,8 22,19 9,19 Z M 1,17 L 5,17 5,8 9,8"/>
+      </Border>
+      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.3.0"/></StackPanel>
+     </StackPanel>
+     <RadioButton Name="NavHost" Style="{StaticResource Nav}" Tag="&#xE896;" Content="接收任务" IsChecked="True"/>
+     <RadioButton Name="NavPair" Style="{StaticResource Nav}" Tag="&#xE968;" Content="连接电脑"/>
+     <RadioButton Name="NavChat" Style="{StaticResource Nav}" Tag="&#xE8BD;" Content="会话与文件"/>
+     <RadioButton Name="NavPlugin" Style="{StaticResource Nav}" Tag="&#xE74C;" Content="插件管理"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Margin="10,0">
+     <TextBlock Name="Machine" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,10"/>
+     <TextBlock Name="HostBadge" Style="{StaticResource Small}" Text="●  接收已关闭"/>
+     <TextBlock Name="PeerBadge" Style="{StaticResource Small}" Text="●  尚未配对"/>
+    </StackPanel>
+    <Grid/>
+   </DockPanel>
+  </Border>
+  <DockPanel Name="Body" Grid.Column="1" Margin="30,22,30,13">
+   <StackPanel DockPanel.Dock="Bottom">
+    <ProgressBar Name="Busy" Visibility="Collapsed" Height="3" Foreground="#087568" IsIndeterminate="True" Margin="0,5"/>
+    <TextBlock Name="Note" Style="{StaticResource Small}" MaxHeight="66" TextTrimming="CharacterEllipsis" Margin="0,6,0,0" Text="正在启动…"/>
+   </StackPanel>
+   <Grid>
+    <ScrollViewer Name="HostPage" VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,6,0">
+     <TextBlock Style="{StaticResource H1}" Text="接收任务"/>
+     <TextBlock Style="{StaticResource Subtitle}" Text="让另一台电脑向本机的 Codex 发送任务。默认每次执行前都由你确认。" Margin="0,4,0,14"/>
+     <Border Style="{StaticResource Card}">
+      <StackPanel>
+       <DockPanel Margin="0,0,0,10">
+        <Border DockPanel.Dock="Right" Background="#EFF4F8" CornerRadius="12" Padding="12,4">
+         <TextBlock Name="HostStatus" Text="未启动" FontSize="12" Foreground="#476174"/>
+        </Border>
+        <TextBlock Style="{StaticResource H2}" Text="本机工作环境" VerticalAlignment="Center"/>
+       </DockPanel>
+       <StackPanel Name="Setup">
+        <TextBlock Text="项目文件夹" Margin="0,0,0,7"/>
+        <DockPanel>
+         <Button DockPanel.Dock="Right" Name="Browse" Content="选择文件夹" Margin="10,0,0,0"/>
+         <TextBox Name="Folder" ToolTip="选择只用于远程任务的项目文件夹"/>
+        </DockPanel>
+        <Grid Margin="0,11,0,6">
+         <Grid.ColumnDefinitions><ColumnDefinition Width="45*"/><ColumnDefinition Width="55*"/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,24,0">
+          <TextBlock Text="局域网地址" Margin="0,0,0,7"/>
+          <DockPanel>
+           <Button DockPanel.Dock="Right" Name="RefreshIP" Padding="11,0" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;" ToolTip="刷新地址" Margin="7,0,0,0"/>
+           <ComboBox Name="IP"/>
+          </DockPanel>
+         </StackPanel>
+         <StackPanel Grid.Column="1">
+          <TextBlock Text="文件权限" Margin="0,0,0,7"/>
+          <StackPanel Orientation="Horizontal" Height="37">
+           <RadioButton Name="ReadOnly" Content="只读" IsChecked="True" VerticalAlignment="Center" Margin="0,0,20,0"/>
+           <RadioButton Name="Writable" Content="允许写入项目" VerticalAlignment="Center"/>
+          </StackPanel>
+         </StackPanel>
+        </Grid>
+        <Expander Header="可选 · 同步已有的 Codex 原生会话" Foreground="#536B7D" FontSize="13" Padding="0,5">
+         <StackPanel Margin="0,8,0,6"><TextBlock Style="{StaticResource Small}" Text="填入本项目的会话 UUID。仅共享这条会话的可见问答，副本为只读。"/><TextBox Name="Share" Margin="0,5,0,0"/></StackPanel>
+        </Expander>
+        <CheckBox Name="TrustSaved" Visibility="Collapsed" Margin="0,9,0,0" Content="信任已配对电脑，直到本次停止接收" />
+        <TextBlock Name="Legacy" Visibility="Collapsed" Margin="0,9,0,0" Foreground="#955718" Text="升级配对后旧连接失效，本机历史记录保留。"/>
+       </StackPanel>
+       <Border Height="1" Background="#E5EBF0" Margin="0,11,0,11"/>
+       <DockPanel>
+        <Button Name="Start" Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="开始接收" MinWidth="112" Margin="15,0,0,0"/>
+        <TextBlock Name="HostHelp" Style="{StaticResource Small}" VerticalAlignment="Center" Text="请使用专用项目文件夹。只读模式会限制文件写入。"/>
+       </DockPanel>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Card}">
+      <StackPanel>
+       <TextBlock Style="{StaticResource H2}" Text="附近配对"/>
+       <TextBlock Name="CodeHint" Style="{StaticResource Small}" Margin="0,6,0,13" Text="开始接收后，开放两分钟配对。对方选择本机，你核对校验字样后确认即可。"/>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Name="Rotate" Content="重新配对" IsEnabled="False" Margin="9,0,0,0"/>
+        <Button DockPanel.Dock="Right" Name="Copy" Content="允许配对" IsEnabled="False" Margin="9,0,0,0"/>
+        <Border Background="#F1F5F8" CornerRadius="7" Padding="14,0"><TextBlock Name="Masked" Foreground="#6D8392" VerticalAlignment="Center" Text="尚未启用"/></Border>
+       </DockPanel>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Card}" Padding="21,10" Margin="0">
+      <DockPanel>
+       <Button Name="CancelLocal" DockPanel.Dock="Right" Content="停止任务" Visibility="Collapsed" Margin="9,0,0,0"/>
+       <Button Name="Revoke" DockPanel.Dock="Right" Content="恢复逐次确认" Visibility="Collapsed" Margin="9,0,0,0"/>
+       <DockPanel><TextBlock Text="接收动态" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,14,0"/><TextBlock Name="Activity" Style="{StaticResource Small}" VerticalAlignment="Center" Text="收到新任务时，会弹出确认窗口。"/></DockPanel>
+      </DockPanel>
+     </Border>
+    </StackPanel></ScrollViewer>
+    <ScrollViewer Name="PairPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel>
+     <TextBlock Style="{StaticResource H1}" Text="连接电脑"/>
+     <TextBlock Style="{StaticResource Subtitle}" Text="从这里连接执行端。两台电脑可以分别启用接收，也可以只连接一个方向。"/>
+     <Border Style="{StaticResource Card}"><StackPanel>
+      <TextBlock Style="{StaticResource H2}" Text="附近的执行端"/>
+      <TextBlock Style="{StaticResource Small}" Margin="0,8,0,16" Text="在另一台电脑首次点“开始接收”，然后在这里查找电脑。"/>
+      <DockPanel>
+       <Button Name="Paste" DockPanel.Dock="Right" Content="查找电脑" Margin="9,0,0,0"/>
+       <ComboBox Name="Devices"/>
+      </DockPanel>
+      <DockPanel Margin="0,18,0,0">
+       <Button Name="Pair" Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="请求连接" Margin="10,0,0,0"/>
+       <TextBlock Name="Match" Style="{StaticResource Small}" Text="两台电脑显示的校验字样必须一致，无需输入。" VerticalAlignment="Center"/>
+      </DockPanel>
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}">
+      <StackPanel>
+       <TextBlock Style="{StaticResource H2}" Text="已配对的电脑"/>
+       <TextBlock Name="Peer" FontSize="20" FontWeight="SemiBold" Margin="0,17,0,6" Text="尚未连接"/>
+       <TextBlock Name="PeerInfo" Style="{StaticResource Small}" Text="配对成功后，可以直接聊天或在 Codex 中调用插件。"/>
+       <WrapPanel Name="PeerActions" Margin="0,17,0,0" Visibility="Collapsed">
+        <Button Name="GoChat" Style="{StaticResource Primary}" Content="打开远程会话"/>
+        <Button Name="Check" Content="检查连接" Margin="9,0"/>
+        <Button Name="Forget" Content="解除配对" Foreground="#AC3937"/>
+       </WrapPanel>
+      </StackPanel>
+     </Border>
+    </StackPanel></ScrollViewer>
+    <DockPanel Name="ChatPage" Visibility="Collapsed">
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,15">
+      <Button DockPanel.Dock="Right" Name="New" Style="{StaticResource Primary}" Content="＋ 新会话" Margin="10,0,0,0"/>
+      <Button DockPanel.Dock="Right" Name="Sync" Content="同步记录" Margin="10,0,0,0"/>
+      <TextBlock Style="{StaticResource H1}" Text="会话与文件"/>
+     </DockPanel>
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+      <ComboBox Name="Kind" Width="169" SelectedIndex="0"><ComboBoxItem Content="我发送的任务"/><ComboBoxItem Content="本机接收的任务"/></ComboBox>
+      <Button DockPanel.Dock="Right" Name="OpenRecords" Content="记录目录"/>
+      <Button DockPanel.Dock="Right" Name="Reveal" Content="下载目录" Margin="0,0,8,0" Visibility="Collapsed"/>
+      <CheckBox Name="Auto" VerticalAlignment="Center" Margin="17,0,0,0" Content="自动同步"/>
+     </DockPanel>
+     <Border Style="{StaticResource Card}" Padding="0" Margin="0">
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="202"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <DockPanel Background="#F1F5F8">
+        <TextBlock DockPanel.Dock="Top" Text="最近会话" Foreground="#647C8E" FontSize="12" Margin="13,16,0,9"/>
+        <Grid><ListBox Name="Chats" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"/>
+         <TextBlock Name="NoChats" IsHitTestVisible="False" VerticalAlignment="Top" Margin="14,8" Text="暂无记录" Style="{StaticResource Small}"/>
+        </Grid>
+       </DockPanel>
+       <DockPanel Grid.Column="1" Margin="15">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+         <Button Name="CancelRemote" DockPanel.Dock="Right" Content="停止任务" Visibility="Collapsed"/>
+         <TextBlock Name="ChatTitle" Text="新会话" Style="{StaticResource H2}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </DockPanel>
+        <StackPanel Name="Composer" DockPanel.Dock="Bottom" Margin="0,10,0,0">
+         <TextBox Name="Draft" MinHeight="70" MaxHeight="115" AcceptsReturn="True" VerticalContentAlignment="Top" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="32000"/>
+         <DockPanel Margin="0,8,0,0"><Button DockPanel.Dock="Right" Name="Send" Style="{StaticResource Primary}" Content="发送" MinWidth="80"/><TextBlock Style="{StaticResource Small}" VerticalAlignment="Center" Text="直发对方 Codex  ·  Ctrl + Enter"/></DockPanel>
+        </StackPanel>
+        <StackPanel Name="Transfer" DockPanel.Dock="Bottom" Visibility="Collapsed">
+         <DockPanel><Button Name="Pause" Content="暂停" DockPanel.Dock="Right"/><TextBlock Name="FileProgress" VerticalAlignment="Center" Text="正在下载…"/></DockPanel>
+         <ProgressBar Name="Bar" Height="5" Margin="0,6" Foreground="#087568"/>
+        </StackPanel>
+        <ScrollViewer Name="Timeline" VerticalScrollBarVisibility="Auto"><StackPanel Name="Messages"/></ScrollViewer>
+       </DockPanel>
+      </Grid>
+     </Border>
+    </DockPanel>
+    <ScrollViewer Name="PluginPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel>
+     <TextBlock Style="{StaticResource H1}" Text="插件管理"/>
+     <TextBlock Style="{StaticResource Subtitle}" Text="在 Codex 原生聊天里发送任务、继续对话，或选择要下载的文件。"/>
+     <Border Style="{StaticResource Card}"><StackPanel>
+      <TextBlock Style="{StaticResource H2}" Text="远程项目 · LAN Agent"/>
+      <TextBlock Name="PluginState" Style="{StaticResource Small}" Margin="0,8,0,16" Text="本机插件"/>
+      <Button HorizontalAlignment="Left" Name="Install" Style="{StaticResource Primary}" Content="安装插件"/>
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}"><StackPanel>
+      <TextBlock Style="{StaticResource H2}" Text="DeepSeek Harness"/>
+      <TextBlock Style="{StaticResource Small}" Margin="0,8,0,12" Text="点击准备插件，在 DeepSeek Harness 的插件页选择添加本地插件，选取打开的文件夹。"/>
+      <Button Name="DeepSeek" HorizontalAlignment="Left" Content="准备并打开插件目录"/>
+     </StackPanel></Border>
+     <Border Style="{StaticResource Card}"><StackPanel>
+      <TextBlock Style="{StaticResource H2}" Text="在 Codex 聊天中开始"/>
+      <TextBlock Style="{StaticResource Small}" Margin="0,10,0,15" Text="连接好对方后，打开 Codex 新聊天，粘贴下面的内容。可以把这条聊天移到“远程项目”分区，后续在同一条聊天中继续。"/>
+      <Border Background="#F1F6F8" CornerRadius="7" Padding="15">
+       <DockPanel><Button Name="Example" DockPanel.Dock="Right" Content="复制示例" Margin="10,0,0,0"/><TextBlock Name="ExampleText" TextWrapping="Wrap" VerticalAlignment="Center" Text="$lan-agent 新建远程会话，发给对端：请只回复“连接成功”。"/></DockPanel>
+      </Border>
+      <TextBlock Style="{StaticResource Small}" Margin="0,16,0,0" Text="插件转发会使用本机模型。使用“会话与文件”直接发送时，仅执行端调用模型。只接收任务的电脑无需安装插件。"/>
+     </StackPanel></Border>
+    </StackPanel></ScrollViewer>
+   </Grid>
+  </DockPanel>
+  <Grid Name="Confirm" Grid.ColumnSpan="2" Visibility="Collapsed" Background="#6E11293A">
+   <Border Style="{StaticResource Card}" Width="590" VerticalAlignment="Center" Padding="26">
+    <StackPanel>
+     <TextBlock Name="ConfirmTitle" Style="{StaticResource H1}" Text="收到远程任务"/>
+     <TextBlock Name="Scope" Style="{StaticResource Subtitle}"/>
+     <TextBox Name="Prompt" MinHeight="98" MaxHeight="245" VerticalContentAlignment="Top" TextWrapping="Wrap" IsReadOnly="True" VerticalScrollBarVisibility="Auto"/>
+     <TextBlock Name="ExplainTrust" Style="{StaticResource Small}" Margin="0,12,0,18" Text="选择“信任此会话”后，这条会话的后续请求会直接执行，直到恢复逐次确认或停止接收。"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="Deny" Content="拒绝"/>
+      <Button Name="Trust" Content="信任此会话" Margin="10,0"/>
+      <Button Name="Allow" Style="{StaticResource Primary}" Content="允许一次"/>
+     </StackPanel>
+    </StackPanel>
+   </Border>
+  </Grid>
+ </Grid>
+</Window>

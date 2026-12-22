@@ -1,0 +1,12 @@
+{
+  "name": "lan-agent",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "start": "dist\\LAN-Agent.exe",
+    "install-plugin": "node scripts/setup.mjs --target=codex"
+  }
+}

@@ -1,0 +1,311 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
+import { base, config, putConfig, Store, uuid } from './store.mjs';
+import { Client, peerFolder } from './client.mjs';
+import { Host } from './host.mjs';
+import { AppServer } from './codex.mjs';
+import { request, serve, addresses, newKey, pairingCode, parsePair } from './net.mjs';
+import { download } from './files.mjs';
+import { PairClient,advertise } from './pair.mjs';
+
+function project(input,home) {
+  if(!input || !path.isAbsolute(input))throw Error('请先选择项目文件夹。');
+  let root;
+  try {root=fs.realpathSync.native(input);}catch{throw Error('项目文件夹不存在或无法访问。');}
+  function contains(a,b) {
+    const p=path.relative(a,b);
+    return !path.isAbsolute(p)&&p!=='..'&&!p.startsWith('..'+path.sep);
+  }
+  if(!fs.statSync(root).isDirectory()||contains(root,home)||contains(home,root)||path.dirname(root)===root)
+    throw Error('请选择专用的项目子文件夹，不能使用整个磁盘、用户目录或配对目录。');
+  return root;
+}
+async function login(root) {
+  const api=new AppServer(root);
+  try{await api.init();await api.checkLogin();}finally{await api.close();}
+}
+async function installPlugin(){
+  const child=fork(fileURLToPath(new URL('../scripts/install.mjs',import.meta.url)),[],{
+    silent:true,windowsHide:true,execArgv:[]
+  });
+  child.stdout.resume();
+  child.stderr.resume();
+  return new Promise((resolve,reject)=>{
+    child.on('error',reject);
+    child.on('exit',code=>code===0?resolve(true):reject(Error('安装失败，请检查 Codex 是否已安装并可用。')));
+  });
+}
+export class Desktop {
+  constructor(home=base,event=()=>{},options={}){
+    this.home=home;
+    this.event=event;
+    this.options=options;
+    this.grants=new Set();
+    this.jobs=new Map();
+    this.pairClient=new PairClient(home,event);
+  }
+  get peer(){return config(this.home,'peer');}
+  get active(){return this.receiver?.host.active;}
+  state(){
+    const previous=config(this.home,'host');
+    const receiver=this.receiver;
+    const plugin=config(path.join(this.home,'lan-marketplace','plugins','lan-agent','.codex-plugin'),'plugin');
+    return {
+      ips:(this.options.addresses||addresses)(),root:receiver?.root||previous?.root||'',
+      ip:receiver?.scope.ip||previous?.ip||'',legacy:!!previous&&!previous.scoped,hasController:!!previous?.paired,trusted:!!this.trustDevice,
+      receiving:!!receiver,write:!!receiver?.host.write,peer:this.peer?.ip||'',
+      plugin:plugin?.version||'',task:this.active?.id||''
+    };
+  }
+  approve({id,prompt,signal}){
+    if(this.grants.has(id)||this.trustDevice)return true;
+    return new Promise(resolve=>{
+      const token=randomUUID();
+      const finish=choice=>{
+        signal.removeEventListener('abort',abort);
+        if(choice==='session')this.grants.add(id);
+        this.pending=null;
+        resolve(choice==='once'||choice==='session');
+        this.event('dismiss',{token});
+      };
+      const abort=()=>finish('deny');
+      this.pending={token,finish};
+      signal.addEventListener('abort',abort,{once:true});
+      this.event('confirm',{token,id,prompt,write:this.receiver.host.write});
+    });
+  }
+  async invite(){
+    const r=this.receiver;
+    if(!r||this.active||this.pending)throw Error('请先开始接收并等待当前任务结束。');
+    if(config(this.home,'host')?.paired)throw Error('已有可信设备。要换电脑，请先点“重新配对”。');
+    if(this.inviting)return false;
+    this.offer?.close();
+    this.inviting=true;
+    try{
+      this.offer=await advertise(r.scope.ip,({name,ip,match,signal})=>new Promise(resolve=>{
+        if(this.receiver!==r||this.pending||this.active)return resolve(null);
+        const token=randomUUID();
+        const abort=()=>finish('deny');
+        const finish=choice=>{
+          signal.removeEventListener('abort',abort);
+          this.pairPending=null;
+          this.event('dismiss',{token});
+          if(choice!=='once'&&choice!=='session')return resolve(null);
+          try{putConfig(this.home,'host',{...config(this.home,'host'),paired:true});}
+          catch{return resolve(null);}
+          this.trustDevice=choice==='session';
+          resolve(r.scope);
+        };
+        this.pairPending={token,finish};
+        signal.addEventListener('abort',abort,{once:true});
+        this.event('pairConfirm',{name,ip,match,token,write:r.host.write});
+      }),()=>{this.offer=null;this.event('inviteEnd',{});},this.options.pairOptions);
+      if(this.receiver!==r)this.offer.close();
+      return true;
+    }finally{this.inviting=false;}
+  }
+  async start({folder,ip,write,rotate,share,trust}){
+    if(this.receiver||this.starting)throw Error('接收端已启动，请勿重复操作。');
+    this.starting=true;
+    let server,db,watcher;
+    try{
+      const root=project(folder,this.home);
+      if(!(this.options.addresses||addresses)().includes(ip))throw Error('请从列表选择当前可用的局域网地址。');
+      if(share)uuid(share);
+      await (this.options.login||login)(root);
+      if(this.closing)throw Error('窗口已关闭');
+      const prev=config(this.home,'host');
+      if(prev&&!prev.scoped&&!rotate)throw Error('需要升级旧版配对。');
+      const key=!rotate&&prev?.scoped&&prev.root===root?prev.key:newKey();
+      const scope={ip,port:this.options.port??47661,key};
+      const grants=this.grants;
+      grants.clear();
+      let host;
+      server=await serve(scope,cmd=>{
+        if(this.receiver?.server!==server)throw Error('本机已停止接收。');
+        if(cmd.op==='ask'&&this.pairPending)throw Error('请先处理配对请求。');
+        const r=host.handle(cmd);
+        if(cmd.op==='ask')this.event('activity',{id:r.id,status:r.status});
+        return r;
+      });
+      scope.port=server.address().port;
+      if(this.closing)throw Error('窗口已关闭');
+      db=new Store(peerFolder(this.home,'inbox',key));
+      host=new Host({db,root,write:write===true,execute:this.options.execute,
+        approve:x=>this.approve(x),log:detail=>this.event('activity',{detail})});
+      if(share){
+        watcher=new AppServer(root);
+        await watcher.init();
+        host.exportNative(share,await watcher.visibleHistory(root,share));
+      }
+      if(this.closing)throw Error('窗口已关闭');
+      putConfig(this.home,'host',{key,ip,root,desktop:true,scoped:true,paired:key===prev?.key&&!!prev?.paired});
+      this.trustDevice=trust===true&&key===prev?.key&&prev?.paired===true;
+      const state=this.receiver={scope,root,server,host,db,watcher};
+      if(watcher){
+        let reading=false;
+        state.interval=setInterval(async()=>{
+          if(reading)return;
+          reading=true;
+          try{
+            const msgs=await watcher.visibleHistory(root,share);
+            if(this.receiver===state)host.exportNative(share,msgs);
+          }catch{if(this.receiver===state)this.event('warning',{message:'原生会话更新失败，请检查原生会话与项目。'});}
+          finally{reading=false;}
+        },10000);
+      }
+      return this.state();
+    } catch(e){
+      server?.close();server?.disconnect();
+      await watcher?.close();db?.close();
+      if(e.code==='EADDRINUSE')throw Error('接收端口正被占用。请先关闭旧版接收窗口，再点开始接收。');
+      throw e;
+    } finally {this.starting=false;}
+  }
+  async stop(){
+    const r=this.receiver;
+    if(!r)return;
+    this.receiver=null;
+    this.offer?.close();
+    this.trustDevice=false;
+    clearInterval(r.interval);
+    r.server.close();r.server.disconnect();
+    this.grants.clear();
+    await r.host.shutdown();
+    await r.watcher?.close();
+    r.db.close();
+  }
+  async useClient(fn){
+    if(this.pairClient.socket)throw Error('正在等待新配对，暂不连接原设备。');
+    const client=new Client(this.home);
+    try {return await fn(client);} finally{client.close();}
+  }
+  // Only local archive handles are accepted by the desktop. No caller-supplied paths.
+  folders(kind){
+    if(!['inbox','mirror'].includes(kind))throw Error('未知记录类型');
+    const p=path.join(this.home,kind);
+    const current=kind==='inbox'?config(this.home,'host'):this.peer;
+    const active=current&&peerFolder(this.home,kind,current.key);
+    if(!fs.existsSync(p))return [];
+    return fs.readdirSync(p,{withFileTypes:true}).filter(e=>e.isDirectory()&&/^[a-f0-9]{20}$/.test(e.name))
+      .map(e=>path.join(p,e.name)).filter(d=>fs.existsSync(path.join(d,'history.sqlite')))
+      .map(dir=>({dir,archive:path.basename(dir),current:dir===active}));
+  }
+  local(kind,archive,fn){
+    const folder=this.folders(kind).find(f=>f.archive===archive);
+    if(!folder)throw Error('未找到记录');
+    const db=new Store(folder.dir);
+    try{return fn(db,folder);}finally{db.close();}
+  }
+  list(kind){
+    return this.folders(kind).flatMap(({archive})=>this.local(kind,archive,(db,{current})=>
+      db.list().map(item=>({...item,archive,current})))).sort((a,b)=>b.updated.localeCompare(a.updated));
+  }
+  async handle(op,p={}){
+    switch(op){
+      case 'state':return this.state();
+      case 'start':return this.start(p);
+      case 'stop':await this.stop();return this.state();
+      case 'invite':return this.invite();
+      case 'endInvite':this.offer?.close();return true;
+      case 'discover':return (await this.pairClient.find()).filter(item=>item.id!==this.offer?.id);
+      case 'connect':return this.pairClient.begin(p.id);
+      case 'cancelPair':this.pairClient.cancel();return true;
+      case 'decide':
+        if(this.pairPending&&p.token===this.pairPending.token){this.pairPending.finish(p.choice);return true;}
+        if(!this.pending||p.token!==this.pending.token)throw Error('这条请求已失效。');
+        this.pending.finish(p.choice);return true;
+      case 'cancelLocal':this.active?.controller.abort();return true;
+      case 'revoke':this.grants.clear();this.trustDevice=false;return true;
+      case 'pair':{
+        const peer=parsePair(p.code);
+        if(this.receiver?.scope.key===peer.key)throw Error('这是本机的配对码，请使用另一台电脑的配对码。');
+        const info=await request(peer,{op:'info'});
+        if(info.protocol!==1)throw Error('两端的通信版本不一致。');
+        putConfig(this.home,'peer',peer);
+        return this.state();
+      }
+      case 'forget':{
+        this.pairClient.cancel();
+        const f=path.join(this.home,'peer.json');
+        if(fs.existsSync(f))fs.unlinkSync(f);
+        return this.state();
+      }
+      case 'install':await installPlugin();return this.state();
+      case 'deepseek':{
+        const {prepareDeepSeek,installDesktop}=await import('../scripts/install.mjs');
+        installDesktop(this.home);
+        return prepareDeepSeek(this.home);
+      }
+      case 'status':return this.useClient(c=>c.action('remote_status'));
+      case 'sync':return this.useClient(c=>c.syncAll());
+      case 'list':return this.list(p.kind);
+      case 'read':return this.local(p.kind,p.archive,(db,{current})=>{
+        const chat=db.read(p.id);
+        if(!chat)throw Error('记录不存在。');
+        return {id:chat.id,status:chat.status,updated:chat.updated,current,
+          messages:chat.messages.map(({role,text,files,at})=>({role,text,at,files:(files||[]).map(({id,name,size})=>({id,name,size}))}))};
+      });
+      case 'ask':
+      case 'cancelRemote':
+      case 'download':{
+        if(p.id){
+          const item=this.folders('mirror').find(x=>x.archive===p.archive&&x.current);
+          if(!item)throw Error('该会话属于此前的配对，只可在本机查看。');
+        }
+        return this.useClient(async c=>{
+          if(op==='ask')return c.action('remote_ask',{prompt:p.prompt,id:p.id||undefined,wait:0});
+          if(op==='cancelRemote')return c.action('remote_stop',{id:p.id});
+          if(this.jobs.has(p.file))throw Error('文件正在下载。');
+          const controller=new AbortController();
+          this.jobs.set(p.file,controller);
+          try{
+            const chat=await c.sync(p.id);
+            let last=0;
+            return await download(c.db.dir,chat,p.file,cmd=>{
+              if(controller.signal.aborted)throw Error('已暂停下载，稍后可以继续。');
+              return c.request(cmd);
+            },(bytes,size)=>{
+              if(Date.now()-last>250||bytes===size){
+                last=Date.now();this.event('transfer',{bytes,size});
+              }
+            });
+          }finally{this.jobs.delete(p.file);}
+        });
+      }
+      case 'cancelDownloads':for(const j of this.jobs.values())j.abort();return true;
+      case 'recordsFolder':{
+        const dir=path.join(this.home,p.kind==='inbox'?'inbox':'mirror');
+        fs.mkdirSync(dir,{recursive:true});return dir;
+      }
+      default:throw Error('不支持此操作。');
+    }
+  }
+}
+function run(){
+  const send=obj=>process.stdout.write(JSON.stringify(obj)+'\n');
+  const app=new Desktop(base,(event,data)=>send({event,data}));
+  const input=createInterface({input:process.stdin});
+  input.on('line',async line=>{
+    let id;
+    try {
+      const msg=JSON.parse(line);id=msg.id;
+      const data=await app.handle(msg.op,msg.args);
+      send({id,data});
+    } catch(e) {
+      const message=String(e.message).replace(/LA1:\S+/g,'[已隐藏]').slice(0,450);
+      send({id,error:message});
+    }
+  });
+  input.on('close',async()=>{
+    app.closing=true;
+    await app.handle('cancelDownloads');
+    await app.stop();
+    process.exit(0);
+  });
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))run();

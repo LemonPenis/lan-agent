@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { once,EventEmitter } from 'node:events';
+import dgram from 'node:dgram';
+import { Desktop } from '../src/desktop.mjs';
+import { projectTool } from '../src/project.mjs';
+const tmp=()=>fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'lan-project-')));
+test('项目文件工具只支持授权的相对路径和普通文件',()=>{
+  const root=tmp(),other=tmp();
+  const file=path.join(other,'other.txt');
+  fs.writeFileSync(file,'outside');
+  fs.linkSync(file,path.join(root,'alias'));
+  fs.symlinkSync(other,path.join(root,'junction'),'junction');
+  const run=(p,t='project_read',write=true)=>projectTool(root,write,t,{path:p,text:'hello'});
+  for(const p of ['../other.txt','d:/test','/test','.git/config','a/../test','alias','junction/other.txt',file]){
+    assert.throws(()=>run(p));assert.throws(()=>run(p,'project_write'));
+  }
+  assert.equal(fs.readFileSync(file,'utf8'),'outside');
+  assert.throws(()=>run('file','project_write',false));
+  assert.throws(()=>run('file','shell'));
+  run('LAN-Output/result.md','project_write');
+  assert.equal(run('LAN-Output/result.md'),'hello');
+  assert.deepEqual(JSON.parse(run('','project_list')),['LAN-Output/']);
+});
+test('局域网邀请、比对确认、自动连接和权限撤回',async t=>{
+  const ip='127.0.0.1',events=new EventEmitter(),temp=dgram.createSocket('udp4');
+  temp.bind(0,ip);await once(temp,'listening');const beaconPort=temp.address().port;temp.close();
+  const options={port:0,addresses:()=>[ip],login:async()=>{},pairOptions:{port:0,beaconPort,address:ip},
+     execute:async({emit})=>emit('agent','received')};
+  const host=new Desktop(tmp(),(e,d)=>events.emit(e,d),options);
+  const client=new Desktop(tmp(),(e,d)=>events.emit(e,d));
+  t.after(async()=>{client.pairClient.cancel();await host.stop();});
+  const folder=tmp();
+  await host.handle('start',{folder,ip});
+  await host.handle('invite');
+  const pending=once(events,'pairConfirm',{signal:AbortSignal.timeout(9000)});
+  const peers=await client.pairClient.find({ip,beaconPort,port:host.offer.port});
+  assert.equal(peers.length,1);
+  assert.deepEqual(Object.keys(peers[0]).sort(),['id','ip','name']);
+  const joined=await client.handle('connect',{id:peers[0].id});
+  const [approval]=await pending;
+  assert.ok(!client.peer);assert.equal(approval.match,joined.match);
+  const confirmed=once(events,'paired',{signal:AbortSignal.timeout(5000)});
+  await host.handle('decide',{token:approval.token,choice:'session'});
+  await confirmed;
+  assert.equal((await client.handle('status')).mode,'read-only');
+  const answer=await client.handle('ask',{prompt:'项目测试'});
+  assert.equal(answer.status,'completed');
+  await host.handle('revoke');
+  const second=await client.handle('ask',{prompt:'新任务'});
+  assert.equal(second.status,'confirming');
+  await host.handle('cancelLocal');
+  await assert.rejects(host.handle('invite'));
+  await host.stop();
+  assert.equal(host.state().trusted,false);
+  assert.equal((await host.handle('start',{folder,ip,trust:true})).trusted,true);
+  await host.stop();
+  assert.equal((await host.handle('start',{folder:tmp(),ip,trust:true})).trusted,false);
+});

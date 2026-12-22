@@ -1,0 +1,92 @@
+import tls from 'node:tls';
+import { isIPv4 } from 'node:net';
+import { randomBytes } from 'node:crypto';
+import { networkInterfaces } from 'node:os';
+
+// The long-lived random key is exchanged only after local pairing approval.
+// Only allow the selected PSK suite, with no plaintext fallback.
+export const tlsProfile = {
+  minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2',
+  ciphers: 'DHE-PSK-AES256-GCM-SHA384',
+};
+const maxBytes = 8 * 1024 * 1024;
+export function localIP(ip) {
+  return isIPv4(ip) && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+}
+export function addresses() {
+  return Object.values(networkInterfaces()).flat().filter(n=>!n.internal && localIP(n.address)).map(n=>n.address);
+}
+export function newKey() { return randomBytes(32).toString('base64url'); }
+export function pairingCode({ip, port, key}) { return ['LA1', ip, port, key].join(':'); }
+export function parsePair(code) {
+  const [v,ip,p,key,...rest] = code.trim().split(':');
+  const port = Number(p);
+  if (v!=='LA1' || !localIP(ip) || !Number.isInteger(port) || port<1024 || port>65535 ||
+      !/^[a-zA-Z0-9_-]{43}$/.test(key??'') || rest.length || Buffer.from(key, 'base64url').toString('base64url')!==key)
+    throw Error('配对信息无效，请重新配对。');
+  return {ip,port,key};
+}
+function frame(obj) {
+  const line = JSON.stringify(obj)+'\n';
+  if (Buffer.byteLength(line)>maxBytes) throw Error('消息过长。');
+  return line;
+}
+function readOne(socket, callback) {
+  const parts = [];
+  let length=0, done=false;
+  socket.setTimeout(15000,()=>socket.destroy(Error('连接超时')));
+  socket.on('data',chunk=>{
+    if(done) return;
+    length+=chunk.length;
+    if(length>maxBytes) return socket.destroy(Error('数据超出上限'));
+    parts.push(chunk);
+    if(!chunk.includes(10)) return;
+    done=true;
+    try { callback(JSON.parse(Buffer.concat(parts).toString('utf8'))); }
+    catch { socket.destroy(Error('无法解析消息')); }
+  });
+}
+export function serve({ip,port,key}, handle) {
+  if(!localIP(ip)) throw Error('只允许绑定一个指定的内网地址。');
+  const sockets=new Set();
+  const server=tls.createServer({...tlsProfile, dhparam:'auto', handshakeTimeout:5000,
+    pskCallback:(_,id)=>id==='lan-agent-1'?Buffer.from(key,'base64url'):null}, socket=>{
+    socket.on('error',()=>{});
+    readOne(socket,async request=>{
+      try {
+        const result=await handle(request);
+        socket.end(frame({ok:true, result}));
+      } catch (e) {
+        socket.end(frame({ok:false,error:String(e.message).slice(0,400)}));
+      }
+    });
+  });
+  server.maxConnections=12;
+  server.on('connection',socket=>{
+    sockets.add(socket);
+    socket.once('close',()=>sockets.delete(socket));
+  });
+  server.disconnect=()=>{for(const socket of sockets)socket.destroy();};
+  return new Promise((resolve,reject)=>{
+    server.once('error',reject);
+    server.listen(port,ip,()=>resolve(server));
+  });
+}
+export function request(peer, command) {
+  const {ip,port,key}=parsePair(pairingCode(peer));
+  const data=frame(command);
+  return new Promise((resolve,reject)=>{
+    const socket=tls.connect({...tlsProfile,host:ip,port,
+      // DHE-PSK verifies the peer's key during handshake, without certificates.
+      checkServerIdentity:()=>undefined,
+      pskCallback:()=>({identity:'lan-agent-1',psk:Buffer.from(key,'base64url')})
+    },()=>socket.write(data));
+    const deadline=setTimeout(()=>socket.destroy(Error('远端超时')),16000);
+    socket.on('error',e=>reject(Error('无法连接执行端，请检查地址、配对与接收窗口。'+(e.code||e.message))));
+    socket.on('close',()=>{clearTimeout(deadline);reject(Error('远端已断开，请重新同步。'));});
+    readOne(socket,res=>{
+      socket.end();
+      if(res.ok) resolve(res.result); else reject(Error(res.error||'请求失败'));
+    });
+  });
+}

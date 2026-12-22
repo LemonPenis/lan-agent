@@ -1,0 +1,90 @@
+import { randomUUID,createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Store, config, uuid } from './store.mjs';
+import { request } from './net.mjs';
+import { download } from './files.mjs';
+
+export function peerFolder(home,role,key){
+  return join(home,role,createHash('sha256').update(key).digest('hex').slice(0,20));
+}
+export class Client {
+  constructor(home,peer=config(home,'peer')){
+    if(!peer) throw Error('请先在 LAN Agent 的“连接电脑”页面配对。');
+    this.db=new Store(peerFolder(home,'mirror',peer.key));
+    this.request=cmd=>request(peer,cmd);
+  }
+  close(){this.db.close();}
+  async sync(id) {
+    const cache=this.db.read(uuid(id));
+    const messages=cache?.messages.slice()||[];
+    let result;
+    do {
+      result=await this.request({op:'sync',id,since:messages.length});
+      if(result.id!==id||result.start!==messages.length||result.total<messages.length||
+        !Number.isSafeInteger(result.rev)||!Number.isSafeInteger(result.total)||
+        (!result.messages.length && messages.length!==result.total)) throw Error('同步记录不连续');
+      messages.push(...result.messages);
+    } while(messages.length<result.total);
+    if(messages.length!==result.total) throw Error('同步条数错误');
+    const {title,status,updated,rev}=result;
+    return this.db.mirror({id,title,status,updated,rev,messages});
+  }
+  summary(chat,limit=6){
+    const msgs=chat.messages.slice(-limit);
+    return {id:chat.id,status:chat.status,total:chat.messages.length,mirror:this.db.transcript(chat.id),
+      messages:msgs.map(({role,text,files,at})=>({role,text,at,files:files?.map(({id,name,size})=>({id,name,size}))}))};
+  }
+  async action(tool,args={}){
+    switch(tool){
+      case 'remote_status':return this.request({op:'info'});
+      case 'remote_list':return args.offline?this.db.list():this.request({op:'list'});
+      case 'remote_history':{
+        const chat=this.db.read(args.id);
+        if(!chat) throw Error('未在本机同步此会话');
+        return this.summary(chat,Math.min(Math.max(Number(args.limit)||10,1),50));
+      }
+      case 'remote_ask':{
+        const info=await this.request({op:'info'});
+        if(info.protocol!==1||info.scope!=='project-files-v1')throw Error('对端未提供项目文件隔离。请将接收端升级到 0.3.0 或更高版本并重新配对，消息未发送。');
+        const requestId=uuid(args.requestId??randomUUID());
+        const id=uuid(args.id??requestId);
+        try {
+          await this.request({op:'ask',prompt:args.prompt,create:!args.id,id,requestId});
+        } catch(e){throw Error(e.message+' 请先核对会话 '+id+'，不要重复下发。请求号 '+requestId);}
+        return this.wait(id,args.wait);
+      }
+      case 'remote_sync':return this.wait(uuid(args.id),args.wait??0);
+      case 'remote_stop':return this.request({op:'stop',id:uuid(args.id)});
+      case 'remote_download':{
+        const chat=await this.sync(args.id);
+        return download(this.db.dir,chat,uuid(args.file),this.request);
+      }
+      default:throw Error('未知操作');
+    }
+  }
+  async wait(id,wait=15) {
+    const until=Date.now()+Math.min(30,Math.max(0,Number(wait)||0))*1000;
+    try {
+      let chat=await this.sync(id);
+      while(['confirming','running'].includes(chat.status) && Date.now()<until){
+        await sleep(650);
+        chat=await this.sync(id);
+      }
+      return this.summary(chat);
+    } catch(e){throw Error('已发送或查阅 '+id+'，同步暂时失败。请用 remote_sync 恢复，不要重发。'+e.message);}
+  }
+  async syncAll(){
+    const results=[];
+    for(const {id,updated,status} of await this.action('remote_list')){
+      const prior=this.db.read(id);
+      if(prior?.updated===updated && prior.status===status){
+        results.push({id,status,count:prior.messages.length});
+        continue;
+      }
+      const chat=await this.sync(id);
+      results.push({id,status:chat.status,count:chat.messages.length});
+    }
+    return results;
+  }
+}
