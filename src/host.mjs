@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { uuid } from './store.mjs';
 import { publish, readChunk } from './files.mjs';
-import { runCodex } from './codex.mjs';
+import {validateMedia,mediaInputs,mediaCards,receiveOriginals} from './media.mjs';
+import { runCodex,remoteModel,remoteEffort } from './codex.mjs';
 
-const running=['confirming','running'];
+const running=['confirming','uploading','running'];
 export class Host {
   constructor({db,root,write=false,approve,execute=runCodex,log=()=>{}}) {
     Object.assign(this,{db,root,write,approve,execute,log});
@@ -21,7 +22,7 @@ export class Host {
   }
   handle(req){
     switch(req.op){
-      case 'info':return {protocol:1,scope:'project-files-v1',mode:this.write?'workspace-write':'read-only',busy:!!this.active};
+      case 'info':return {protocol:1,scope:'project-files-v1',media:1,model:remoteModel,effort:remoteEffort,mode:this.write?'workspace-write':'read-only',busy:!!this.active};
       case 'list':return this.db.list();
       case 'sync':{
         const chat=this.get(req.id);
@@ -35,7 +36,23 @@ export class Host {
           page.push(visible);
         }
         return {id:chat.id,title:chat.title,updated:chat.updated,rev:chat.rev,status:chat.status,
-          start:since,total:chat.messages.length,messages:page};
+          partial:this.active?.id===chat.id?this.active.partial:'',start:since,total:chat.messages.length,messages:page};
+      }
+      case 'uploadStatus':
+      case 'cancelUpload':
+      case 'upload':{
+        const job=this.active;
+        if(!job||job.id!==req.id||job.requestId!==req.requestId){
+          if(req.op==='uploadStatus')return {ready:false,pending:false};
+          throw Error('上传已结束。');
+        }
+        if(req.op==='cancelUpload'){
+          if(job.waiting||job.upload)job.controller.abort();
+          return {};
+        }
+        if(req.op==='uploadStatus')return {ready:!!job.upload,pending:job.waiting};
+        if(!job.upload)throw Error('尚未批准上传。');
+        return job.upload(req);
       }
       case 'file':return readChunk(this.root,this.get(req.id),req.file,req.offset);
       case 'stop':{
@@ -47,7 +64,7 @@ export class Host {
       default:throw Error('不支持的操作');
     }
   }
-  ask({id,requestId,prompt,create}) {
+  ask({id,requestId,prompt,create,media:raw,originals=false}) {
     uuid(id);uuid(requestId);
     if(typeof prompt!=='string'||!prompt.trim()||prompt.length>32000) throw Error('消息应为 1 至 32000 个字符');
     let chat=this.db.read(id);
@@ -56,22 +73,29 @@ export class Host {
       if(previous.text!==prompt) throw Error('重复编号对应的内容不一致');
       return {id,status:chat.status,replayed:true};
     }
+    const media=validateMedia(raw,originals);
+    if(originals&&!this.write)throw Error('接收端为只读。请取消原件传输，仅发送分析画面。');
     if(this.active) throw Error('执行端忙，请稍后再发，已发送的任务可继续同步。');
     if(create && chat) throw Error('会话编号已被使用');
     if(!create&&!chat) throw Error('续聊未找到原会话，未新建');
     if(!chat) chat={id,rev:0,title:prompt.trim().slice(0,64),messages:[]};
     if(chat.origin==='native') throw Error('原生会话副本仅供查阅，请在原生项目中继续对话。');
     chat.status='confirming';
-    chat.messages.push({role:'user',text:prompt,at:new Date().toISOString(),requestId});
+    chat.messages.push({role:'user',text:prompt,media:mediaCards(media,originals),at:new Date().toISOString(),requestId});
     this.db.commit(chat);
     const controller=new AbortController();
-    this.active={id,controller};
-    this.active.job=this.run(chat,prompt,controller.signal).catch(e=>this.log(e.message))
+    this.active={id,requestId,controller,partial:'',waiting:originals};
+    this.active.job=this.run(chat,prompt,controller.signal,media,originals).catch(e=>this.log(e.message))
       .finally(()=>{this.active=null;});
     return {id,status:chat.status};
   }
-  async run(chat,prompt,signal){
+  async run(chat,prompt,signal,media,originals){
     const emit=(role,content)=>{
+      if(role==='delta'){
+        this.active.partial=(this.active.partial+content).slice(0,50000);
+        return;
+      }
+      this.active.partial='';
       if(role==='thread') chat.threadId=uuid(content);
       else {
         const text=String(content).slice(0,500000);
@@ -81,25 +105,36 @@ export class Host {
       this.db.commit(chat);
     };
     try {
-      if(!await this.approve({id:chat.id,prompt,signal})){
+      const details=media.map(m=>m.name+' · '+(m.kind==='video'?m.frames.length+' 帧':'图片')+' · '+Math.ceil(m.size/1024)+' KB').join('\n');
+      const label=originals?'将原件写入项目 LAN-Input，并发送分析画面':'仅发送分析画面，不保存原件';
+      if(!await this.approve({id:chat.id,prompt:details?label+'\n'+details+'\n\n'+prompt:prompt,signal})){
         chat.status=signal.aborted?'stopped':'declined';
         emit('system',signal.aborted?'已停止':'执行端未同意本轮任务。');
         return;
       }
       signal.throwIfAborted();
-      chat.messages.at(-1).approved=true;
+      const job=this.active;
+      let paths=[];
+      if(originals){
+        chat.status='uploading';this.db.commit(chat);
+        paths=await receiveOriginals(this.root,media,job,signal);
+        job.waiting=false;signal.throwIfAborted();
+        emit('system','已接收原件\n'+paths.join('\n'));
+      }
+      chat.messages.find(m=>m.requestId===job.requestId).approved=true;
       chat.status='running';
       this.db.commit(chat);
       const index=chat.messages.length;
-      const history=chat.messages.slice(0,index-1).filter(m=>m.role==='agent'||(m.role==='user'&&m.approved));
-      await this.execute({root:this.root,write:this.write,threadId:chat.threadId,history,prompt,emit,signal});
+      const history=chat.messages.filter(m=>m.role==='agent'||(m.role==='user'&&m.approved&&m.requestId!==job.requestId))
+        .map(m=>m.media?.length?{...m,text:m.text+'\n之前的附件（本轮不包含原画面） '+m.media.map(x=>x.name).join('、')}:m);
+      await this.execute({root:this.root,write:this.write,threadId:chat.threadId,history,prompt,inputs:mediaInputs(media,paths),emit,signal});
       if(!signal.aborted&&!chat.messages.slice(index).some(m=>m.role==='agent'))
         throw Error('执行端没有返回最终回复');
       chat.status=signal.aborted?'stopped':'completed';
     } catch(e) {
       chat.status=signal.aborted?'stopped':'failed';
       this.log('任务中止 '+e.message);
-      emit('error',signal.aborted?'本轮已停止':'本轮执行失败，请查看执行端接收窗口。');
+      emit('error',signal.aborted?'本轮已停止':e.message?.startsWith('接收端无法启用')?e.message:'本轮执行失败，请查看执行端接收窗口。');
     } finally { this.db.commit(chat); this.log(chat.id+' '+chat.status); }
   }
   async shutdown(){

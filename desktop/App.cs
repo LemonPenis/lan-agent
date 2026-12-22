@@ -15,7 +15,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
-[assembly:AssemblyVersion("0.3.0.0")]
+[assembly:AssemblyVersion("0.4.0.0")]
 [assembly:AssemblyProduct("LAN Agent")]
 [assembly:AssemblyTitle("LAN Agent · 远程项目")]
 
@@ -57,6 +57,7 @@ namespace Lan {
     finally{
       if(--busy==0)Show("Busy",false);
       if(name!=null)Enable(name,true);
+      if(name=="Send"||name=="Attach")UpdateComposer();
     }
   }
   public Shell(){
@@ -132,7 +133,7 @@ namespace Lan {
         Apply(await api.Call("state"),true);
         if(!paired)Get<ComboBox>("Kind").SelectedIndex=1;
         ready=true;
-        if(paired&&!legacy)Get<RadioButton>("NavPair").IsChecked=true;
+        if(paired&&!legacy)Get<RadioButton>("NavChat").IsChecked=true;
         Note(legacy?"请关闭旧版接收窗口。建议用新版重新配对，原有会话留在本机。":"本机不会自动接收任务。可在左侧选择工作方式。");
         poll.Start();
       }catch(Exception ex){MessageBox.Show(win,ex.Message,"LAN Agent");closing=true;win.Close();}
@@ -162,7 +163,11 @@ namespace Lan {
     foreach(string p in pages)Show(p+"Page",p==page);
     if(!ready)return;
     Note("");
-    if(page=="Chat")await Run(()=>Refresh(paired&&Outgoing));
+    if(page=="Chat"){
+      if(paired&&Outgoing&&current==""&&chosen.Count==0&&Field("Draft").Text=="")ClearChat();
+      await Run(()=>Refresh(paired&&Outgoing));
+      if(Shown("Composer"))Field("Draft").Focus();
+    }
     if(page=="Pair"&&paired)await Run(Check);
   }
   void Apply(dynamic state,bool update=false){
@@ -191,11 +196,12 @@ namespace Lan {
     Label("CodeHint").Text=receiving?"点允许配对让附近电脑在两分钟内发现你。换设备请点重新配对。":"首次开始接收时，自动开放两分钟配对。请核对两台电脑的校验字样。";
     Enable("Copy",receiving);Enable("Rotate",receiving);
     Label("Peer").Text=paired?state.peer:"尚未配对";
+    if(paired)Label("Direct").ToolTip="直连  ·  "+state.peer+"\n远程任务使用 GPT-6.3 Astra · 极高";
     Label("PeerInfo").Text=paired?"已保存配对，可检查连接状态。":"配对成功后，可以直接聊天或在 Codex 中调用插件。";
     Show("PeerActions",paired);
-    installed=(string)state.plugin=="0.3.0";
-    Label("PluginState").Text=installed?"已部署 0.3.0  ·  若工具未出现，可以重新安装后重启 Codex。":
-        ((string)state.plugin==""?"尚未部署  ·  只需在控制端安装。":"检测到本地版本 "+state.plugin+"，可更新到 0.3.0。");
+    installed=(string)state.plugin=="0.4.0";
+    Label("PluginState").Text=installed?"已部署 0.4.0  ·  若工具未出现，可以重新安装后重启 Codex。":
+        ((string)state.plugin==""?"尚未部署  ·  只需在控制端安装。":"检测到本地版本 "+state.plugin+"，可更新到 0.4.0。");
     Btn("Install").Content=installed?"重新安装":((string)state.plugin==""?"安装插件":"更新插件");
     UpdateComposer();
   }
@@ -237,6 +243,13 @@ namespace Lan {
   }
   async void OnNotice(string name,dynamic data){
     if(closing)return;
+    if(name=="upload"){
+      Show("UploadPanel",true);
+      bool waiting=data.waiting;
+      var b=Get<ProgressBar>("UploadBar");b.IsIndeterminate=waiting;
+      if(!waiting)b.Value=100.0*Convert.ToDouble(data.bytes)/Convert.ToDouble(data.size);
+      Label("UploadInfo").Text=waiting?"正在等待接收端批准原件…":"发送原件  "+SizeOf(Convert.ToDouble(data.bytes))+" / "+SizeOf(Convert.ToDouble(data.size));return;
+    }
     if(name=="inviteEnd"){
       invite=false;Btn("Copy").Content="允许配对";Label("Masked").Text=receiving?"邀请已结束":"尚未启用";return;
     }
@@ -254,7 +267,7 @@ namespace Lan {
       Btn("Trust").Content=pairQuestion?"允许并信任":"信任此会话";
       Field("Prompt").Text=pairQuestion?data.name+"  ·  "+data.ip+"\n\n核对  "+data.match:data.prompt;
       Field("Prompt").ScrollToHome();
-      Label("Scope").Text=Field("Folder").Text+((bool)data.write?"  ·  项目可写":"  ·  只读");
+      Label("Scope").Text="GPT-6.3 Astra  ·  极高     "+Field("Folder").Text+((bool)data.write?"  ·  项目可写":"  ·  只读");
       SetActive(!pairQuestion);Show("Confirm",true);Enable("Rail",false);Enable("Body",false);
       Get<RadioButton>("NavHost").IsChecked=true;
       if(win.WindowState==WindowState.Minimized)win.WindowState=WindowState.Normal;
@@ -285,7 +298,7 @@ namespace Lan {
       new Shell().Preview(args[0]);return 0;
 #else
       bool owns;
-      using(var mutex=new Mutex(true,@"Local\LANAgent_Desktop_03",out owns)){
+      using(var mutex=new Mutex(true,@"Local\LANAgent_Desktop_04",out owns)){
         if(!owns){MessageBox.Show("LAN Agent 已经打开，请从任务栏切换到现有窗口。","LAN Agent");return 0;}
         var app=new Application();
         app.DispatcherUnhandledException+=(s,e)=>{MessageBox.Show(e.Exception.Message,"LAN Agent");e.Handled=true;};

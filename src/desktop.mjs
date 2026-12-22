@@ -9,6 +9,7 @@ import { Client, peerFolder } from './client.mjs';
 import { Host } from './host.mjs';
 import { AppServer } from './codex.mjs';
 import { request, serve, addresses, newKey, pairingCode, parsePair } from './net.mjs';
+import {sampleVideo} from './video.mjs';
 import { download } from './files.mjs';
 import { PairClient,advertise } from './pair.mjs';
 
@@ -26,7 +27,7 @@ function project(input,home) {
 }
 async function login(root) {
   const api=new AppServer(root);
-  try{await api.init();await api.checkLogin();}finally{await api.close();}
+  try{await api.init();await api.checkLogin();await api.checkRemoteModel();}finally{await api.close();}
 }
 async function installPlugin(){
   const child=fork(fileURLToPath(new URL('../scripts/install.mjs',import.meta.url)),[],{
@@ -46,6 +47,7 @@ export class Desktop {
     this.options=options;
     this.grants=new Set();
     this.jobs=new Map();
+    this.live=new Map();
     this.pairClient=new PairClient(home,event);
   }
   get peer(){return config(this.home,'peer');}
@@ -182,6 +184,7 @@ export class Desktop {
   async useClient(fn){
     if(this.pairClient.socket)throw Error('正在等待新配对，暂不连接原设备。');
     const client=new Client(this.home);
+    client.onPartial=(id,text)=>{if(text)this.live.set(id,text);else this.live.delete(id);};
     try {return await fn(client);} finally{client.close();}
   }
   // Only local archive handles are accepted by the desktop. No caller-supplied paths.
@@ -242,13 +245,23 @@ export class Desktop {
         return prepareDeepSeek(this.home);
       }
       case 'status':return this.useClient(c=>c.action('remote_status'));
-      case 'sync':return this.useClient(c=>c.syncAll());
+      case 'video':{
+        if(this.sampling)throw Error('请等待当前视频处理完成。');
+        const controller=this.sampling=new AbortController();
+        try{return await sampleVideo(p.file,controller.signal);}finally{this.sampling=null;}
+      }
+      case 'abortSend':this.sampling?.abort();this.sending?.abort();return true;
+      case 'sync':return this.useClient(async c=>{
+        if(p.id){await c.sync(p.id);return true;}
+        return c.syncAll();
+      });
       case 'list':return this.list(p.kind);
       case 'read':return this.local(p.kind,p.archive,(db,{current})=>{
         const chat=db.read(p.id);
         if(!chat)throw Error('记录不存在。');
         return {id:chat.id,status:chat.status,updated:chat.updated,current,
-          messages:chat.messages.map(({role,text,files,at})=>({role,text,at,files:(files||[]).map(({id,name,size})=>({id,name,size}))}))};
+          partial:current&&chat.status==='running'?(p.kind==='mirror'?this.live.get(chat.id):this.active?.id===chat.id?this.active.partial:'')||'':'',
+          messages:chat.messages.map(({role,text,files,media,at})=>({role,text,at,media:media||[],files:(files||[]).map(({id,name,size})=>({id,name,size}))}))};
       });
       case 'ask':
       case 'cancelRemote':
@@ -258,7 +271,15 @@ export class Desktop {
           if(!item)throw Error('该会话属于此前的配对，只可在本机查看。');
         }
         return this.useClient(async c=>{
-          if(op==='ask')return c.action('remote_ask',{prompt:p.prompt,id:p.id||undefined,wait:0});
+          if(op==='ask'){
+            if(this.sending)throw Error('正在发送。');
+            const controller=this.sending=new AbortController();
+            try{
+              return await c.action('remote_ask',{prompt:p.prompt,id:p.id||undefined,wait:0,
+                media:p.media,originals:p.originals,sources:p.sources,signal:controller.signal,
+                progress:(bytes,size,waiting)=>this.event('upload',{bytes,size,waiting})});
+            }finally{this.sending=null;}
+          }
           if(op==='cancelRemote')return c.action('remote_stop',{id:p.id});
           if(this.jobs.has(p.file))throw Error('文件正在下载。');
           const controller=new AbortController();
@@ -303,6 +324,7 @@ function run(){
   });
   input.on('close',async()=>{
     app.closing=true;
+    await app.handle('abortSend');
     await app.handle('cancelDownloads');
     await app.stop();
     process.exit(0);

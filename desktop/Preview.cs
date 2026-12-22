@@ -13,6 +13,16 @@ namespace Lan {
      Directory.CreateDirectory(dir);
      var frame=new DispatcherFrame();
      Exception failure=null;
+     var sample=Path.Combine(dir,"sample.png");
+     using(var bitmap=new System.Drawing.Bitmap(360,205))
+     using(var g=System.Drawing.Graphics.FromImage(bitmap)){
+       g.Clear(System.Drawing.Color.FromArgb(27,79,99));
+       g.FillEllipse(System.Drawing.Brushes.LightSeaGreen,175,25,225,220);
+       g.FillEllipse(System.Drawing.Brushes.PeachPuff,40,30,90,90);
+       g.FillEllipse(System.Drawing.Brushes.Teal,-25,95,325,260);
+       bitmap.Save(sample,System.Drawing.Imaging.ImageFormat.Png);
+     }
+     var picture=Picture(new FileInfo(sample));
      win.Dispatcher.InvokeAsync(async()=>{
        try{
          api=new Bridge(win.Dispatcher);
@@ -23,7 +33,9 @@ namespace Lan {
          if(records.Length!=0)throw new Exception("Unexpected records");
          try {await api.Call("pair",new {code="不正确的测试内容"});throw new Exception("Invalid pairing accepted");}
          catch(Exception ex){if(!ex.Message.Contains("无效"))throw;}
-         Console.WriteLine("PASS: WPF / embedded worker / isolated profile / UTF-8 / invalid code");
+         try{await api.Call("ask",new{prompt="预览测试",media=new[]{picture}});throw new Exception("Missing peer expected");}
+         catch(Exception ex){if(!ex.Message.Contains("配对"))throw;}
+         Console.WriteLine("PASS: WPF / embedded worker / isolated profile / UTF-8 / media serialization / invalid code");
        }catch(Exception e){failure=e;}
        finally{if(api!=null)api.Dispose();frame.Continue=false;}
      });
@@ -40,14 +52,29 @@ namespace Lan {
        if(p=="Chat"){
          ClearChat();
          var now="2026-12-22T04:10:00.000Z";
-         var f=new {id="file",name="素材清单.xlsx",size=2048};
-         var chat=new {updated=now,current=true,status="completed",messages=new object[]{
-           new {role="user",text="请整理项目里的素材，生成一份清单。",at=now,files=new object[0]},
-           new {role="agent",text="清单已生成，包含文件名称、大小和修改时间。",at=now,files=new object[]{f}}
+         var f=new {id="file",name="交互评审.md",size=2048};
+         selectedTitle="移动端交互设计评审";
+         var chat=new {updated=now,current=true,partial="",status="completed",messages=new object[]{
+           new {role="user",text="请帮我整理这段演示视频的设计建议。",media=new object[]{new {name="移动端演示.mp4",kind="video",thumb=picture.thumb,size=12450000,count=8}},at=now,files=new object[0]},
+           new {role="agent",text="## 交互体验建议\n首屏信息已经很清楚，可以优先调整 **操作反馈** 和 **阅读节奏**。\n\n- 提高主要按钮的对比度\n- 为切换动画增加 `ease-out` 缓动\n\n> 建议先在较小的屏幕上验证效果。",at=now,files=new object[]{f}}
          }};
          DrawMessages(chat,"chat","archive");
          Show("NoChats",false);
-         Get<ListBox>("Chats").Items.Add("  素材文件整理");
+         var list=Get<ListBox>("Chats");filling=true;
+         foreach(string title in new[]{selectedTitle,"整理参考素材","检查项目文件"}){
+           var col=new StackPanel();
+           col.Children.Add(Text(title,13,"#263E52"));var date=Text("已完成     12/22 12:10",11,"#667D8E");date.Margin=new Thickness(0,4,0,0);col.Children.Add(date);
+           list.Items.Add(new ListBoxItem{Content=col});
+         }
+         list.SelectedIndex=0;filling=false;
+         Snap(dir,grid,p+"Wide",1190,836);
+         chosen.Add(new Chosen{path=sample,item=picture});RenderAttachments();
+         Snap(dir,grid,p+"Attachment",1100,820);
+         var flow=Markdown("## 短视频画面分析\\n| 时间 | 画面 |\\n| --- | --- |\\n| 开场 | **标志** |\\n| 中段 | 主画面 |\\n\\n~~~js\\nconst a = 3;\\nreturn a;\\n~~~".Replace("\\n","\n"));
+         if(!(flow is RichTextBox))throw new Exception("Markdown renderer failed");
+         Get<StackPanel>("Messages").Children.Clear();Get<StackPanel>("Messages").Children.Add(flow);
+         Snap(dir,grid,p+"Code",900,670);
+         ClearMedia();DrawMessages(chat,"chat","archive");
        }
        Snap(dir,grid,p,1030,703);
      }

@@ -19,6 +19,7 @@ if(result.error)throw result.error;
 if(result.status!==0)throw Error('桌面程序构建失败，请检查本机脚本策略和 .NET Framework。');
 delete process.env.LAN_AGENT_UI;
 console.log('本地接收和会话窗口',installDesktop(home));
+console.log('文字和图片可直接在窗口发送。发送视频时控制端需安装 FFmpeg 与 FFprobe。远程执行需要 GPT-6.3 Astra 极高档。');
 if(target==='deepseek'||target==='both'){
   const {directory}=prepareDeepSeek(home);
   checkWorker(join(directory,'src','main.mjs'));

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Store, config, uuid } from './store.mjs';
 import { request } from './net.mjs';
+import {validateMedia,sendOriginals} from './media.mjs';
 import { download } from './files.mjs';
 
 export function peerFolder(home,role,key){
@@ -28,12 +29,14 @@ export class Client {
     } while(messages.length<result.total);
     if(messages.length!==result.total) throw Error('同步条数错误');
     const {title,status,updated,rev}=result;
-    return this.db.mirror({id,title,status,updated,rev,messages});
+    const chat=this.db.mirror({id,title,status,updated,rev,messages});
+    if(this.onPartial)this.onPartial(id,typeof result.partial==='string'?result.partial.slice(0,50000):'');
+    return chat;
   }
   summary(chat,limit=6){
     const msgs=chat.messages.slice(-limit);
     return {id:chat.id,status:chat.status,total:chat.messages.length,mirror:this.db.transcript(chat.id),
-      messages:msgs.map(({role,text,files,at})=>({role,text,at,files:files?.map(({id,name,size})=>({id,name,size}))}))};
+      messages:msgs.map(({role,text,files,media,at})=>({role,text,at,media:media?.map(({name,size,kind,count})=>({name,size,kind,count})),files:files?.map(({id,name,size})=>({id,name,size}))}))};
   }
   async action(tool,args={}){
     switch(tool){
@@ -46,11 +49,18 @@ export class Client {
       }
       case 'remote_ask':{
         const info=await this.request({op:'info'});
-        if(info.protocol!==1||info.scope!=='project-files-v1')throw Error('对端未提供项目文件隔离。请将接收端升级到 0.3.0 或更高版本并重新配对，消息未发送。');
+        if(info.protocol!==1||info.scope!=='project-files-v1')throw Error('对端未提供项目文件隔离。请将接收端升级到 0.4.0 或更高版本，消息未发送。');
+        if(info.model!=='gpt-6.3-astra'||info.effort!=='xhigh')
+          throw Error('接收端未确认 GPT-6.3 Astra · 极高。请更新到 0.4.0 并启动新版接收窗口。');
+        const originals=args.originals??false;
+        const media=validateMedia(args.media,originals);
+        if(media.length&&info.media!==1)throw Error('对端不支持媒体，请在两端使用 0.4.0 或更新版本。');
+        if(originals&&info.mode!=='workspace-write')throw Error('对端是只读模式。取消“同时发送原件”后可直接分析画面。');
         const requestId=uuid(args.requestId??randomUUID());
         const id=uuid(args.id??requestId);
         try {
-          await this.request({op:'ask',prompt:args.prompt,create:!args.id,id,requestId});
+          const state=await this.request({op:'ask',prompt:args.prompt,create:!args.id,id,requestId,media,originals});
+          if(originals&&!state.replayed)await sendOriginals(this.request,id,requestId,media,args.sources,args.signal,args.progress);
         } catch(e){throw Error(e.message+' 请先核对会话 '+id+'，不要重复下发。请求号 '+requestId);}
         return this.wait(id,args.wait);
       }
@@ -67,7 +77,7 @@ export class Client {
     const until=Date.now()+Math.min(30,Math.max(0,Number(wait)||0))*1000;
     try {
       let chat=await this.sync(id);
-      while(['confirming','running'].includes(chat.status) && Date.now()<until){
+      while(['confirming','uploading','running'].includes(chat.status) && Date.now()<until){
         await sleep(650);
         chat=await this.sync(id);
       }
@@ -78,7 +88,7 @@ export class Client {
     const results=[];
     for(const {id,updated,status} of await this.action('remote_list')){
       const prior=this.db.read(id);
-      if(prior?.updated===updated && prior.status===status){
+      if(status!=='running'&&prior?.updated===updated && prior.status===status){
         results.push({id,status,count:prior.messages.length});
         continue;
       }

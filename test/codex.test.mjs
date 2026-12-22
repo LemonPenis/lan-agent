@@ -46,7 +46,7 @@ async function conversation(t,dshRoot){
     res.end();
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  t.after(()=>server.close());
+  t.after(()=>{server.close();server.closeAllConnections();});
   fs.writeFileSync(join(dir,'config.toml'),[
     'model_provider = "fixture"','model = "gpt-5.4"','web_search = "disabled"',
     '[model_providers.fixture]','name="local-fixture"','base_url="http://127.0.0.1:'+server.address().port+'/v1"',
@@ -65,7 +65,7 @@ async function conversation(t,dshRoot){
   const a=fs.mkdtempSync(join(tmpdir(),'lan-controller-'));
   const data=join(a,'.lan-agent');
   putConfig(data,'peer',{...scope,port:socket.address().port});
-  t.after(async()=>{socket.close();await host.shutdown();db.close();});
+  t.after(async()=>{socket.close();socket.disconnect();await host.shutdown();db.close();});
   const localEnv={...env,HOME:a,USERPROFILE:a,CODEX_HOME:a,APPDATA:a,LOCALAPPDATA:a};
   const call=dshRoot?await deepSeekTools(t,dshRoot,data,localEnv):await codexTools(t,a,data,localEnv);
   assert.equal((await call('remote_status',{})).scope,'project-files-v1');
@@ -98,8 +98,24 @@ async function conversation(t,dshRoot){
   assert.match(fs.readFileSync(second.mirror,'utf8'),/fixed reply 3/);
   assert.match(requests[1],/read-this-local-fixture/);
   assert.ok(requests[2].includes('lan first question 123')&&requests[2].includes('fixed reply 2'));
-  const tools=JSON.parse(requests[0]).tools;
+  const body=JSON.parse(requests[0]);
+  assert.equal(body.model,'gpt-6.3-astra');
+  assert.equal(body.reasoning.effort,'xhigh');
+  const groups=[...(body.tools??[]),...body.input.flatMap(i=>i.type==='additional_tools'?i.tools:[])];
+  const tools=groups.flatMap(g=>g.type==='namespace'?g.tools:[g]);
   assert.deepEqual(tools.map(t=>t.name).sort(),['project_list','project_read']);
+  if(!dshRoot){
+    const jpeg='/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABNAAEBAAAAAAAAAAAAAAAAAAAABgEBAQEAAAAAAAAAAAAAAAAAAAUHEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAIAAoAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AmQFZn4AAAAAAAAAD/9k=';
+    const ui=new Desktop(data);
+    const third=await ui.handle('ask',{prompt:'看图',media:[{name:'teal.jpg',kind:'image',
+      size:Buffer.from(jpeg,'base64').length,thumb:jpeg,frames:[{seconds:0,jpeg}]}]});
+    await host.active?.job;
+    await ui.handle('sync');
+    assert.equal(db.read(third.id).status,'completed');
+    const visual=JSON.parse(requests[3]);
+    assert.equal(visual.reasoning.effort,'xhigh');
+    assert.ok(visual.input.some(x=>x.content?.some(c=>c.type==='input_image'&&c.image_url?.startsWith('data:image/'))));
+  }
 }
 
 async function codexTools(t,a,data,env){
@@ -107,7 +123,7 @@ async function codexTools(t,a,data,env){
   const spec=JSON.parse(fs.readFileSync(join(market,'plugins','lan-agent','.mcp.json'),'utf8')).mcpServers.lan_agent;
   const plugin=spawn(spec.command,spec.args,{cwd:a,env,windowsHide:true});
   const lines=createInterface({input:plugin.stdout});
-  t.after(()=>plugin.stdin.end());
+  t.after(()=>{lines.close();plugin.stdin.end();});
   let seq=0;
   async function rpc(method,params){
     const line=once(lines,'line',{signal:AbortSignal.timeout(35000)});

@@ -6,6 +6,7 @@ import { uuid } from './store.mjs';
 import { codexPath } from './binary.mjs';
 import { projectTool,specs } from './project.mjs';
 
+export const remoteModel='gpt-6.3-astra',remoteEffort='xhigh';
 const rules=[
   '你在收到本机用户授权的远程项目中工作。仅处理本项目内的任务，不转发给其他设备。',
   '不要读取项目外的私人资料和凭据，不要调用远程代理插件，不要自行对外发送内容。',
@@ -68,13 +69,19 @@ export class AppServer {
     });
   }
   async init(){
-    await this.call('initialize',{clientInfo:{name:'lan_agent',version:'0.3.0'},capabilities:{experimentalApi:true}});
+    await this.call('initialize',{clientInfo:{name:'lan_agent',version:'0.4.0'},capabilities:{experimentalApi:true}});
     this.send({method:'initialized'});
   }
   async checkLogin(){
     const {account}=await this.call('account/read',{refreshToken:false});
     if(account?.type!=='chatgpt') throw Error('请在执行端通过 ChatGPT 登录 Codex CLI。为避免意外计费，不使用 API Key。');
     return 'chatgpt';
+  }
+  async checkRemoteModel(){
+    const {data}=await this.call('model/list',{includeHidden:true,limit:200});
+    const model=data.find(item=>item.model===remoteModel||item.id===remoteModel);
+    if(!model?.supportedReasoningEfforts?.some(item=>item.reasoningEffort===remoteEffort))
+      throw Error('接收端无法启用 GPT-6.3 Astra · 极高，请检查本机 Codex 版本与账号。');
   }
   async visibleHistory(root,id) {
     const threadId=uuid(id);
@@ -109,18 +116,21 @@ export class AppServer {
   }
 }
 
-export async function runCodex({root,write,history=[],prompt,emit,signal},options={}) {
+export async function runCodex({root,write,history=[],prompt,inputs=[],emit,signal},options={}) {
   const api=new AppServer(root,options);
   try {
     await api.init();
-    if(!options.fixture) await api.checkLogin();
+    if(!options.fixture){await api.checkLogin();await api.checkRemoteModel();}
     const response=await api.call('thread/start',{
       isolatedDynamicTools:true,ephemeral:true,environments:[],selectedCapabilityRoots:[],
-      modelProvider:options.fixture?'fixture':'openai',
+      modelProvider:options.fixture?'fixture':'openai',allowProviderModelFallback:false,
+      model:remoteModel,config:{model_reasoning_effort:remoteEffort},
       dynamicTools:specs(write),baseInstructions:'你是项目助手。使用已提供的文件工具处理用户的请求。',developerInstructions:rules});
     if(response.isolatedDynamicTools!==true||response.sandbox?.type!=='readOnly'||
        response.sandbox.networkAccess!==false||response.instructionSources?.length)
       throw Error('当前 Codex 无法确认工具隔离，已拒绝执行，请更新客户端。');
+    if(response.model!==remoteModel||response.reasoningEffort!==remoteEffort)
+      throw Error('接收端无法启用 GPT-6.3 Astra · 极高，任务已停止。');
     const {thread}=response;
     api.projectCall=p=>{
       if(p.threadId!==thread.id)throw Error('会话不匹配');
@@ -149,6 +159,7 @@ export async function runCodex({root,write,history=[],prompt,emit,signal},option
     const recorded=new Set();
     api.onEvent=(method,p)=>{
       if(!p||p.threadId!==thread.id) return;
+      if(method==='item/agentMessage/delta'&&typeof p.delta==='string')emit('delta',p.delta);
       if(method==='turn/started') activeId=p.turn.id;
       if(method==='item/completed'&&p.item.type==='agentMessage'&& !recorded.has(p.item.id)){
         recorded.add(p.item.id);
@@ -161,7 +172,7 @@ export async function runCodex({root,write,history=[],prompt,emit,signal},option
     };
     try {
       const {turn}=await api.call('turn/start',{
-        threadId:thread.id,input:[{type:'text',text:prompt,text_elements:[]}],
+        threadId:thread.id,model:remoteModel,effort:remoteEffort,input:[{type:'text',text:prompt,text_elements:[]},...inputs],
         environments:[]
       });
       activeId=turn.id;

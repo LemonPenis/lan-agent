@@ -13,11 +13,14 @@ namespace Lan {
   bool refreshing,downloading,sending,filling;
   string current="",archive="",updated="",signature="",lastDir="";
   bool archived,locked;
+  StackPanel liveReply;
+  string partialText="",selectedTitle="";
+  int ticks;
   bool Outgoing{get{return Get<ComboBox>("Kind").SelectedIndex==0;}}
   string Kind{get{return Outgoing?"mirror":"inbox";}}
   static string Status(string s){
     switch(s){
-      case "completed":return "已完成"; case "running":return "执行中"; case "confirming":return "等待确认";
+      case "completed":return "已完成"; case "running":return "执行中";case "uploading":return "接收原件"; case "confirming":return "等待确认";
       case "failed":return "执行失败";case "declined":return "已拒绝";case "stopped":return "已停止";
       case "interrupted":return "已中断";case "native":return "原生副本";default:return "状态已更新";
     }
@@ -35,7 +38,14 @@ namespace Lan {
     Process.Start(new ProcessStartInfo{FileName=path,UseShellExecute=true});
   }
   void SetupChat(){
+    SetupMedia();
+    Get<DockPanel>("Conversation").SizeChanged+=(s,e)=>Show("Shortcut",e.NewSize.Width>505);
+    Get<RadioButton>("Outbox").Checked+=(s,e)=>Get<ComboBox>("Kind").SelectedIndex=0;
+    Get<RadioButton>("Inbox").Checked+=(s,e)=>Get<ComboBox>("Kind").SelectedIndex=1;
+    Btn("ToggleHistory").Click+=(s,e)=>Show("HistoryPanel",!Shown("HistoryPanel"));
+    Field("Search").TextChanged+=(s,e)=>FilterRows();
     Get<ComboBox>("Kind").SelectionChanged+=async(s,e)=>{
+      Get<RadioButton>(Outgoing?"Outbox":"Inbox").IsChecked=true;
       if(!ready)return;ClearChat();await Run(()=>Refresh(Outgoing&&paired));
     };
     Get<ListBox>("Chats").SelectionChanged+=async(s,e)=>{
@@ -43,7 +53,8 @@ namespace Lan {
       if(filling||entry==null)return;
       dynamic row=entry.Tag;
       string id=row.id,folder=row.archive;
-      if(current!=id||folder!=archive)Field("Draft").Clear();
+      if(current!=id||folder!=archive){Field("Draft").Clear();ClearMedia();}
+      selectedTitle=row.title;
       current=id;archive=folder;updated="";
       await Run(Read);
     };
@@ -72,53 +83,87 @@ namespace Lan {
       }
     };
     poll.Tick+=async(s,e)=>{
-      if(closing||refreshing||sending)return;
+      if(closing||refreshing||sending||preparing)return;
+      if(!locked&&++ticks%4!=0)return;
+      if(page=="Chat"&&!locked){
+        try{
+          var state=await api.Call("state");
+          if((string)state.peer!=(paired?Label("Peer").Text:"")){
+            Apply(state);ClearChat();Get<ComboBox>("Kind").SelectedIndex=paired?0:1;
+            Note(paired?"已切换到新配对的设备。":"配对已解除。");
+          }
+        }catch(Exception error){Note(error.Message,true);}
+      }
       bool auto=IsChecked("Auto")&&paired;
       bool follow=page=="Chat"&&Outgoing&&paired&&locked&&!archived&&Shown("CancelRemote");
       try{
-        if(auto||follow||page=="Chat")await Refresh(auto||follow);
+        if(auto||follow||page=="Chat")await Refresh(auto||follow,false,follow&&!auto?current:"");
       }catch(Exception err){Note(err.Message,true);}
     };
+    poll.Interval=TimeSpan.FromMilliseconds(1000);
     ClearChat();
   }
+  void FilterRows(){
+    string q=Field("Search").Text.Trim();int count=0;
+    foreach(ListBoxItem item in Get<ListBox>("Chats").Items){
+      dynamic row=item.Tag;if(row==null)continue;
+      bool visible=((string)row.title).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0;
+      item.Visibility=visible?Visibility.Visible:Visibility.Collapsed;if(visible)count++;
+    }
+    Label("NoChats").Text=q==""?"暂无记录":"没有匹配的会话";
+    Show("NoChats",count==0);
+  }
   void UpdateComposer(){
-    Show("Composer",Outgoing&&paired&&!archived&&!locked);
+    Show("Composer",Outgoing&&paired&&!archived);
+    Enable("Send",!locked&&!sending&&!preparing);
     Show("New",Outgoing);
     Enable("Auto",paired);
     if(!paired)Btn("New").Content="去连接电脑";else Btn("New").Content="＋ 新会话";
   }
   void ClearChat(){
-    current=archive=updated=signature="";
+    current=archive=updated=signature=partialText=selectedTitle="";
+    ClearMedia();
+    Label("ChatState").Text=paired&&Outgoing?"直连":"记录";
     archived=locked=false;
     Get<ListBox>("Chats").Items.Clear();Show("NoChats",true);
     Show("CancelRemote",false);
     Field("Draft").Clear();
     Label("ChatTitle").Text=Outgoing&&paired?"新会话":"会话详情";
     var view=Get<StackPanel>("Messages");view.Children.Clear();
-    view.Children.Add(Text(!Outgoing?"选择一条接收记录，查看本机执行过的任务。":
-      paired?"在下方直接向另一台电脑发送消息，或从左侧继续已有会话。":"请先连接另一台电脑。已有的记录仍可从左侧查看。",14,"#637889"));
+    var intro=new StackPanel{Margin=new Thickness(0,43,0,24),HorizontalAlignment=HorizontalAlignment.Center};
+    var icon=Text("\uE8BD",24,"#087568");icon.FontFamily=new FontFamily("Segoe MDL2 Assets");icon.HorizontalAlignment=HorizontalAlignment.Center;
+    intro.Children.Add(new Border{Child=icon,CornerRadius=new CornerRadius(16),Padding=new Thickness(16),Background=ColorOf("#E4F4EF"),HorizontalAlignment=HorizontalAlignment.Center});
+    var header=Text(!Outgoing?"本机接收的任务":paired?"与对端 Codex 对话":"连接一台电脑",21,"#173B41");
+    header.FontWeight=FontWeights.SemiBold;header.Margin=new Thickness(0,15,0,8);header.TextAlignment=TextAlignment.Center;intro.Children.Add(header);
+    var lead=Text(!Outgoing?"选择左侧会话查看执行记录。":paired?"直接输入问题，或拖入图片、视频。仅对端调用模型。":"请先完成配对，也可以从左侧查看历史记录。",13,"#657D8A");
+    lead.TextAlignment=TextAlignment.Center;intro.Children.Add(lead);view.Children.Add(intro);
     UpdateComposer();
   }
   async Task Send(){
-    if(sending)return;
+    if(sending||preparing||locked||!Shown("Composer"))return;
     string prompt=Field("Draft").Text;
-    if(String.IsNullOrWhiteSpace(prompt))throw new Exception("请输入要发送的内容。");
-    sending=true;Enable("Draft",false);Enable("Chats",false);Enable("Kind",false);Enable("New",false);
+    if(String.IsNullOrWhiteSpace(prompt)) {
+      if(chosen.Count==0)throw new Exception("请输入消息，或添加图片和视频。");
+      prompt="请分析附件中的画面。";
+    }
+    sending=true;ToggleInput(false);Note("正在发送消息…");
     try{
-      var result=await api.Call("ask",new{id=current,archive,prompt});
+      var media=chosen.Select(x=>x.item).ToArray();
+      var sources=chosen.Select(x=>x.path).ToArray();
+      var result=await api.Call("ask",new{id=current,archive,prompt,media,sources,originals=chosen.Count>0&&IsChecked("Originals")});
       current=result.id;archive="";updated="";signature="";
-      Field("Draft").Clear();
-      Note("已发送，正在同步执行端回复。");
+      Field("Draft").Clear();Field("Search").Clear();ClearMedia();
+      Note("消息已送达。");
     }finally{
-      sending=false;Enable("Draft",true);Enable("Chats",true);Enable("Kind",true);Enable("New",true);
+      sending=false;ToggleInput(true);Show("UploadPanel",false);Field("Draft").Focus();
     }
     await Refresh(false);
   }
-  async Task Refresh(bool online,bool showResult=false){
+  async Task Refresh(bool online,bool showResult=false,string focus=""){
     if(refreshing)return;
     refreshing=true;
     try{
-      if(online)try{await api.Call("sync");if(showResult)Note("本机副本已更新。");}catch(Exception e){Note("当前显示离线记录。"+e.Message,true);if(page!="Chat")return;online=false;}
+      if(online)try{await api.Call("sync",new{id=focus});Label("PeerBadge").Text="●  对方在线";if(showResult)Note("本机副本已更新。");}catch(Exception e){Label("PeerBadge").Text="●  暂时离线";Note("当前显示离线记录。"+e.Message,true);if(page!="Chat")return;online=false;}
       if(page!="Chat")return;
       string kind=Kind;
       var rows=(object[])await api.Call("list",new{kind});
@@ -129,19 +174,19 @@ namespace Lan {
         try{
           var list=Get<ListBox>("Chats");list.Items.Clear();
           foreach(dynamic row in rows){
-            var panel=new StackPanel{Margin=new Thickness(7,6,7,6)};
+            var panel=new StackPanel();
             var title=Text(((string)row.title).Replace("\n"," ").Trim(),13,"#263E52");
-            title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.Width=169;
+            title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.MaxWidth=168;title.FontWeight=FontWeights.SemiBold;
             panel.Children.Add(title);
-            var info=Text(((bool)row.current?"":"历史 · ")+Status((string)row.status)+"  "+DateTime.Parse((string)row.updated).ToLocalTime().ToString("MM/dd HH:mm"),11,"#667D8E");
+            var info=Text(((bool)row.current?"":"历史 · ")+Status((string)row.status)+"    "+DateTime.Parse((string)row.updated).ToLocalTime().ToString("MM/dd HH:mm"),11,"#667D8E");
             info.Margin=new Thickness(0,4,0,0);panel.Children.Add(info);
             var item=new ListBoxItem{Content=panel,Tag=row};
             list.Items.Add(item);
             if((string)row.id==current&&(archive==(string)row.archive||archive=="")){
-              list.SelectedItem=item;archive=row.archive;
+              list.SelectedItem=item;archive=row.archive;selectedTitle=row.title;
             }
           }
-          Show("NoChats",rows.Length==0);signature=next;
+          FilterRows();signature=next;
         }finally{filling=false;}
       }
       if(current!=""&&archive!="")await Read();
@@ -150,38 +195,76 @@ namespace Lan {
   async Task Read(){
     string id=current,group=archive,kind=Kind;
     var answer=await api.Call("read",new{id,archive=group,kind});
-    if(id!=current||group!=archive||kind!=Kind||updated==(string)answer.updated)return;
+    if(id!=current||group!=archive||kind!=Kind||(updated==(string)answer.updated&&partialText==(string)answer.partial))return;
+    if(liveReply!=null&&updated==(string)answer.updated&&locked){
+      var scroll=Get<ScrollViewer>("Timeline");
+      bool follow=scroll.ScrollableHeight-scroll.VerticalOffset<60;
+      partialText=answer.partial;liveReply.Children.Clear();
+      if(partialText!="")liveReply.Children.Add(Markdown(partialText));
+      if(follow)scroll.ScrollToEnd();
+      return;
+    }
     DrawMessages(answer,id,group);
   }
   void DrawMessages(dynamic answer,string id,string group){
-    updated=answer.updated;
+    var scroll=Get<ScrollViewer>("Timeline");
+    bool follow=updated==""||scroll.ScrollableHeight-scroll.VerticalOffset<60;
+    double previous=scroll.VerticalOffset;
+    updated=answer.updated;partialText=answer.partial;
     archived=!(bool)answer.current||(string)answer.status=="native";
-    locked=(string)answer.status=="running"||(string)answer.status=="confirming";
+    string status=answer.status;
+    locked=status=="running"||status=="confirming"||status=="uploading";
     Show("CancelRemote",Outgoing&&!archived&&locked&&paired);UpdateComposer();
-    Label("ChatTitle").Text=(archived?"历史记录 · ":"")+Status((string)answer.status);
-    var panel=Get<StackPanel>("Messages");panel.Children.Clear();
+    Label("ChatState").Text=(archived?"历史 · ":"")+Status(status);
+    Label("ChatTitle").Text=selectedTitle.Replace("\n"," ").Trim();
+    var panel=Get<StackPanel>("Messages");panel.Children.Clear();liveReply=null;
     foreach(dynamic msg in answer.messages){
       string role=msg.role;
-      bool user=role=="user";
-      string name=user?(Outgoing?"我":"对端用户"):role=="agent"?(Outgoing?"对端 Codex":"本机 Codex"):role=="progress"?"进展":"状态";
-      var who=Text(name+"    "+DateTime.Parse((string)msg.at).ToLocalTime().ToString("HH:mm"),12,"#537187");
-      who.Margin=new Thickness(0,8,0,4);panel.Children.Add(who);
-      string content=System.Text.RegularExpressions.Regex.Replace((string)msg.text,@"(?m)^LAN_FILE: lanagent://[^\r\n]+","").Trim();
+      bool user=role=="user",agent=role=="agent";
+      var box=new StackPanel{Margin=new Thickness(0,6,0,13)};
+      string content=user?(string)msg.text:System.Text.RegularExpressions.Regex.Replace((string)msg.text,@"(?m)^LAN_FILE: lanagent://[^\r\n]+","").Trim();
       foreach(dynamic f in msg.files)content=content.Replace("lanagent://"+id+"/"+f.id,(string)f.name);
-      if(content.Length>0){
-        var box=new TextBox{IsReadOnly=true,Text=content,BorderThickness=new Thickness(0),TextWrapping=TextWrapping.Wrap,
-          Padding=new Thickness(12,9,12,9),FontSize=role=="progress"?13:14,Background=ColorOf(user?"#E6F5F0":"#F4F7FA")};
-        panel.Children.Add(box);
+      var header=new DockPanel{Margin=new Thickness(0,0,0,6)};
+      string stamp=DateTime.Parse((string)msg.at).ToLocalTime().ToString("HH:mm");
+      if(user){
+        box.HorizontalAlignment=HorizontalAlignment.Right;box.Margin=new Thickness(45,7,0,16);
+        var bubble=new StackPanel();
+        var cards=new WrapPanel();
+        foreach(dynamic m in msg.media)cards.Children.Add(MediaTile((string)m.name,(string)m.thumb,Convert.ToInt64(m.size),(string)m.kind=="video",(int)m.count,null));
+        bubble.Children.Add(cards);
+        var question=new TextBox{Text=content,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,FontSize=15,Foreground=ColorOf("#163F3C"),
+          Background=Brushes.Transparent,BorderThickness=new Thickness(0),MinHeight=0,Padding=new Thickness(0),IsTabStop=false};
+        bubble.Children.Add(question);
+        box.Children.Add(new Border{CornerRadius=new CornerRadius(16,16,4,16),Background=ColorOf("#E4F3EE"),Padding=new Thickness(14,10,14,10),Child=bubble,HorizontalAlignment=HorizontalAlignment.Right});
+        var time=Text((Outgoing?"我":"对端")+"  ·  "+stamp,11,"#78909B");time.Margin=new Thickness(0,4,2,0);time.HorizontalAlignment=HorizontalAlignment.Right;box.Children.Add(time);
+      }else if(agent){
+        var copy=CopyAction(content,false);DockPanel.SetDock(copy,Dock.Right);header.Children.Add(copy);
+        var symbol=Text("\uE950",14,"#FFFFFF");symbol.FontFamily=new FontFamily("Segoe MDL2 Assets");symbol.VerticalAlignment=VerticalAlignment.Center;symbol.HorizontalAlignment=HorizontalAlignment.Center;
+        header.Children.Add(new Border{Width=25,Height=25,Background=ColorOf("#087568"),CornerRadius=new CornerRadius(8),Child=symbol,Margin=new Thickness(0,0,8,0)});
+        var who=Text(Outgoing?"对端 Codex":"本机 Codex",14,"#143847");who.VerticalAlignment=VerticalAlignment.Center;who.FontWeight=FontWeights.SemiBold;header.Children.Add(who);
+        var at=Text(stamp,11,"#79909D");at.VerticalAlignment=VerticalAlignment.Center;at.Margin=new Thickness(10,0,0,0);header.Children.Add(at);
+        box.Children.Add(header);
+        if(content.Length!=0)box.Children.Add(Markdown(content));
+      }else{
+        var small=Text((role=="progress"?"进展   ":"")+content,13,role=="error"?"#B23B3B":"#607887");
+        small.LineHeight=21;
+        box.Children.Add(new Border{Child=small,BorderBrush=ColorOf("#B0C9CA"),BorderThickness=new Thickness(2,0,0,0),Padding=new Thickness(10,1,0,1)});
       }
       foreach(dynamic file in msg.files){
         string fileId=file.id;
-        var fileButton=new Button{Content=(Outgoing&&!archived?"下载  ":"文件  ")+file.name+"   ·   "+SizeOf(Convert.ToDouble(file.size)),
+        var fileButton=new Button{Content=(Outgoing&&!archived?"↓  下载   ":"文件  ")+file.name+"   ·   "+SizeOf(Convert.ToDouble(file.size)),
           HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,5,0,3),IsEnabled=Outgoing&&!archived&&paired};
-        fileButton.Click+=async(s,e)=>await Run(()=>Download(id,group,fileId));
-        panel.Children.Add(fileButton);
+        fileButton.Click+=async(s,e)=>await Run(()=>Download(id,group,fileId));box.Children.Add(fileButton);
       }
+      panel.Children.Add(box);
     }
-    Get<ScrollViewer>("Timeline").ScrollToEnd();
+    if(locked){
+      var wait=Text(status=="running"?"●  Codex 正在回复…":status=="uploading"?"●  正在接收原件…":"●  等待接收端确认…",13,"#087568");
+      wait.Margin=new Thickness(0,4,0,10);panel.Children.Add(wait);
+      liveReply=new StackPanel();panel.Children.Add(liveReply);
+      if(!String.IsNullOrEmpty(partialText))liveReply.Children.Add(Markdown(partialText));
+    }
+    if(follow)scroll.ScrollToEnd();else scroll.ScrollToVerticalOffset(previous);
   }
   async Task Download(string id,string group,string file){
     if(downloading)throw new Exception("请等待当前下载完成。");

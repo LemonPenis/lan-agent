@@ -55,6 +55,7 @@ export class Store {
     const doc=['# 远程会话',current.id+' · '+current.status+' · '+current.updated];
     for(const event of current.messages) {
       doc.push('## '+({user:'发给执行端',agent:'执行端回复',progress:'进展',error:'未完成',system:'状态'}[event.role]||'记录'),quoted(event.text));
+      for(const m of event.media||[])doc.push(quoted((m.kind==='video'?'视频 · '+m.count+' 帧':'图片')+' · '+m.name));
       for(const f of event.files||[]) doc.push(quoted(f.name+' · '+f.size+' 字节 · lanagent://'+current.id+'/'+f.id));
     }
     save(this.transcript(current.id),doc.join('\n\n')+'\n');

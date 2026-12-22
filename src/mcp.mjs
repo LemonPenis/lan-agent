@@ -83,13 +83,13 @@ export async function mcp(home){
     try {message=JSON.parse(line);}catch{send({id:null,error:{code:-32700,message:'invalid JSON'}});return;}
     const {id,method,params}=message||{};
     if(id==null) return;
-    if(method==='initialize') send({id,result:{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'lan-agent',version:'0.3.0'}}});
+    if(method==='initialize') send({id,result:{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'lan-agent',version:'0.4.0'}}});
     else if(method==='ping') send({id,result:{}});
     else if(method==='tools/list') send({id,result:{tools}});
     else if(method==='tools/call'){
       try {
         const out=await callTool(home,params.name,params.arguments??{},pairClient);
-        if(['remote_ask','remote_sync'].includes(params.name)&&['running','confirming'].includes(out.status)) follow(out.id);
+        if(['remote_ask','remote_sync'].includes(params.name)&&['running','confirming','uploading'].includes(out.status)) follow(out.id);
         send({id,result:{content:[{type:'text',text:JSON.stringify(out)}]}});
       } catch(e) {send({id,result:{isError:true,content:[{type:'text',text:e.message}]}});}
     } else send({id,error:{code:-32601,message:'method not found'}});
