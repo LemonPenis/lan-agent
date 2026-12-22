@@ -1,32 +1,78 @@
-# 由代理安装 LAN Agent
+# LAN Agent 安装手册（供本机代理使用）
 
-适用于用户明确要求安装或更新本机 LAN Agent 的场景。普通浏览、代码评审、克隆和测试都不需要安装。以下命令由有本机操作权限的代理执行，使用者无需打开终端。
+用户说“帮我把这个仓库里的插件装到电脑上”时，在**当前这台电脑**完成以下流程。用代理自己的本机执行能力操作，用户无需输入命令。只安装用户需要的组件。普通浏览、代码审查和测试均不需要安装。
 
-## 选择安装目标
+## 1. 先确定这台电脑的角色
 
-用户指定的目标优先。只要求“安装这个插件”时，Codex 中选 codex，DeepSeek Harness 中选 deepseek。两者都要求时选 both。只接收任务或只用独立窗口时选 receiver。若无法确定当前代理，先询问安装目标。
+| 用户想做什么 | 选哪个目标 | 安装后还有什么要做 |
+| --- | --- | --- |
+| 在 DeepSeek Harness 给另一台电脑的 Codex 发消息 | `deepseek` | 在 Harness 注册、启用生成的本地插件包 |
+| 在 Codex 给另一台电脑发消息 | `codex` | 核对 Codex 插件注册结果 |
+| 两个客户端都要发送 | `both` | 完成以上两项 |
+| 只让本机的 Codex 接收任务 | `receiver` | 核对 Codex 可用，交付窗口链接 |
+| 只用独立窗口直接对话 | `receiver` | 交付窗口链接，发送时无需本机模型 |
 
-1. 从 [LemonPenis/lan-agent](https://github.com/LemonPenis/lan-agent) 获取源码。可将仓库克隆到新的本地目录。不要覆盖已有文件或把代码放进要共享的项目。记录检出的提交号并查看安装脚本。默认分支会更新。
-2. 检查 Windows x64、Node.js 24+、系统自带 Windows PowerShell 和 .NET Framework 4.x。Codex 控制端还需支持 `codex plugin` 的客户端。执行端通过 ChatGPT 登录 Codex，并需支持 App Server 的实验性隔离工具。安装不需要读取登录文件。缺少前置条件或系统策略拒绝时说明具体原因，保留原有安全设置。
-3. 从仓库根目录按下表**只选一行**运行。无需 npm install。构建脚本使用系统的 C# 编译器，安装到当前 Windows 用户的 `%USERPROFILE%\.lan-agent`。
+用户指定的角色优先。未指定时，当前代理为 DeepSeek Harness 选 `deepseek`，当前代理为 Codex 选 `codex`。只有分不清角色时再询问。每个目标都含独立窗口，可以兼任接收端。仅在本机要接收任务时才需要本机的 Codex 执行环境。
 
-| 目标 | 安装命令 |
+## 2. 获取源码并检查环境
+
+- 在 Windows x64 上检查 `node --version`，需要 Node.js 24 或更高版本。还需要系统的 Windows PowerShell 和 .NET Framework 4.x。脚本调用系统 C# 编译器，不需要安装 npm 依赖。
+- Codex 控制端需要支持 `codex plugin`。接收端需要本机 Codex 通过 ChatGPT 登录，并支持实验性 `isolatedDynamicTools`。已测试 Codex CLI 0.179.0。若 PATH 中没有 codex，安装器也会查找 Windows 上的 OpenAI.Codex 应用。不要读取登录文件、索取密钥或自动切换账号。
+- 从 [上游仓库](https://github.com/LemonPenis/lan-agent) 获取源码。已有对应检出目录时先核对来源、版本和本地修改，无需重复克隆。如需下载，可使用下面的 PowerShell 命令创建独立目录。不要将安装源码放入将要共享的项目文件夹。
+
+```powershell
+$dest = Join-Path $env:TEMP ("lan-agent-" + [guid]::NewGuid())
+git clone --depth 1 --branch main https://github.com/LemonPenis/lan-agent.git $dest
+if ($LASTEXITCODE -ne 0) { throw "下载未完成" }
+Set-Location -LiteralPath $dest
+git rev-parse HEAD
+node --version
+```
+
+没有 Git 时可用 GitHub 的 **Code → Download ZIP** 获取源码，解压后进入包含 `package.json` 和 `scripts` 的根目录。记录来源和版本，先核对安装脚本。若缺少前置条件或本机策略阻止执行，明确指出阻塞项，保留原有安全设置。
+
+## 3. 只运行所选目标的一条命令
+
+| 目标 | 从仓库根目录执行 |
 | --- | --- |
-| Codex 插件与桌面窗口 | `node scripts/setup.mjs --target=codex` |
-| DeepSeek Harness 本地插件包与桌面窗口 | `node scripts/setup.mjs --target=deepseek` |
-| 两种插件与桌面窗口 | `node scripts/setup.mjs --target=both` |
-| 仅桌面窗口 | `node scripts/setup.mjs --target=receiver` |
+| `deepseek` | `node scripts/setup.mjs --target=deepseek` |
+| `codex` | `node scripts/setup.mjs --target=codex` |
+| `both` | `node scripts/setup.mjs --target=both` |
+| `receiver` | `node scripts/setup.mjs --target=receiver` |
 
-## 完成注册并验证
+检查退出码。所有目标都会生成当前用户的 `%USERPROFILE%\.lan-agent\LAN-Agent.exe`。控制插件还会在临时空白配置中验证 MCP 握手、10 项工具和未配对状态。**安装器显示检查通过，只证明插件进程可启动。** 还要完成以下客户端注册和验证。
 
-**Codex**　安装器创建用户级本地插件源 lan-local，通过 Codex CLI 注册 `lan-agent@lan-local`。核实输出版本和安装路径。重新打开 Codex 后，可在新聊天用 `$lan-agent`。如可用，通过 `mcpServerStatus/list` 核实插件有 10 项工具且无加载错误。勿直接改写 Codex 缓存或内部数据库。
+## 4. 完成当前目标的注册
 
-**DeepSeek Harness**　安装器会生成匹配本机路径的独立插件目录。继续用 Harness 自带 `plugin_manager`，操作 `install_bundle`，target 使用安装器输出的绝对目录，即本机用户目录下的 `.lan-agent\deepseek-bundle`。按应用流程启用并验证。没有该工具时，在“插件 → 添加插件 → 安装第三方插件”填入这个目录，安装后点“立即启用”。详情中应显示 LAN Agent · 远程项目，MCP 客户端运行中。不要直接安装仓库根目录或模板目录，不要手改 Harness 的配置文件。已存在时先核对版本和来源，避免重复安装。
+### DeepSeek Harness
 
-**本地验证**　插件安装器已用临时空白配置检查 MCP 握手、工具清单与未配对状态。首次安装未配对时，`remote_status` 返回 `paired: false` 属正常结果。已配对时，实际查询会联系对端。安装无需发送任务、建立配对、启动接收、开放防火墙或索取密钥。桌面程序位于 `%USERPROFILE%\.lan-agent\LAN-Agent.exe`，也可通过插件的 `remote_panel` 打开。请把本机可点击的路径、验证结果和未完成的步骤交给用户。
+1. 使用安装器输出的绝对路径。目录应为 `%USERPROFILE%\.lan-agent\deepseek-bundle`，其中有 `package.json`、`cordis.patch.yml` 和 `src/main.mjs`。不要把百分号变量原样传给插件管理器。仓库根目录和 `deepseek/` 模板均不能直接安装。
+2. 在 Harness 代理中使用 `plugin_manager`，令 `action` 为 `install_bundle`，`target` 为上一步的完整目录。若缺少该工具，使用“插件 → 添加插件 → 安装第三方插件”，输入同一目录，安装后选择“立即启用”。按客户端要求取得必要的确认。不要直接编辑 Harness 的用户配置。
+3. 在插件详情核对 **LAN Agent · 远程项目 → MCP 客户端 → 运行中**。有工具列表时核对 `mcp__lan_agent__remote_status` 和 `mcp__lan_agent__remote_ask`。仅生成插件包而没有注册或启用时，向用户明确标注当前进度。Harness 会链接到此目录，保留该目录。
 
-## 维护
+### Codex
 
-- 升级时若 Windows 提示程序占用，请先保存工作并正常关闭旧窗口。不要强制结束接收中的会话。新版本重用相同用户目录，升级旧配对时会要求再次确认。
-- 卸载时在对应客户端停用并移除 LAN Agent 插件。接收端停止接收，需撤销配对时先重新配对。历史和下载文件独立保留。不要在未获用户授权的情况下清除配对、聊天记录或下载目录。
-- 开发测试可运行 `npm test`。测试使用临时目录、本地回环、真实 Codex CLI 和模拟的模型响应，不需要调用线上模型。Windows 桌面构建和视图自测在 PowerShell 运行 `./scripts/build.ps1 -Preview`。
+安装器已创建用户级插件源 `lan-local` 并通过 Codex CLI 安装 `lan-agent@lan-local`。核对返回的插件标识、版本、安装位置和退出码。若新工具尚未出现在当前聊天中，重新打开客户端并新建聊天，检查 `$lan-agent`。有 App Server 接口时，通过 `mcpServerStatus/list` 核实该插件有 10 项工具且无加载错误。不要编辑 Codex 缓存或内部数据库。
+
+### 只接收任务或只用窗口
+
+检查安装目录内的 `LAN-Agent.exe` 存在且版本与源码一致。若要接收，确认 Codex 可用且用户已经用 ChatGPT 登录。首次点“开始接收”会检查登录，收到任务时会检查工具隔离。独立窗口不依赖本机控制插件。
+
+## 5. 验收并交付
+
+- 给用户可点击的本机窗口绝对路径、所装版本、目标、客户端状态和待完成步骤。安装本身不需要建立配对、发送消息、启用接收或修改防火墙。
+- 新装未配对时，`remote_status` 返回 `paired: false` 属正常结果。已配对时查询会连接对端。请在用户要求检查连接后调用。收到 `scope: project-files-v1` 可以确认对端声明支持当前项目权限模式。查状态不会创建聊天。
+- 真正验证新建对话时，先获得发送任务的授权。第一次调用 `remote_ask` 只传 `prompt`，保存返回的 `id`。如果是 `confirming`，需要 B 本机确认。如果是 `running`，用 `remote_sync` 和同一 `id` 等待。不要因超时重复发送。成功时返回 `completed`、对端回复和 `mirror` 本地记录路径。续聊使用原 `id`。
+- A 在“会话与文件 → 我发送的任务”查看，B 在“会话与文件 → 本机接收的任务”查看。DeepSeek 发起的任务不会自动写入 Codex 侧栏“远程项目”。[配对和首次对话示例](README.md#第一次连接)
+
+## 维护和排查
+
+| 现象 | 处理 |
+| --- | --- |
+| 找不到设备 | B 开始接收后，A 在两分钟内查找。邀请过期可点“允许配对”。确认两端能接收同一局域网的广播 |
+| 能查状态，发送时提示隔离版本不符 | 在 B 关闭旧的接收窗口，启动安装目录内的新版，按界面重新配对 |
+| Harness 已安装但无工具 | 核实已启用、MCP 组件运行中，检查本机生成的目录及 Node.js 是否仍存在，在新聊天中刷新工具 |
+| 更新时文件正被占用 | 正常关闭旧窗口后重试，不强制结束任务。复用本机用户目录，先检查插件版本和来源，避免重复注册 |
+| 用户要求卸载 | 先在相应客户端停用、移除插件。接收端停止接收。若需撤销旧连接，在接收端重新配对。除非明确要求，保留对话副本和下载文件 |
+
+开发与发布说明见 [AGENTS.md](AGENTS.md)。

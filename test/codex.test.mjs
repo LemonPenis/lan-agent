@@ -12,8 +12,17 @@ import { Host } from '../src/host.mjs';
 import { newKey,serve } from '../src/net.mjs';
 import { Store,putConfig } from '../src/store.mjs';
 import { build } from '../scripts/install.mjs';
+import { peerFolder } from '../src/client.mjs';
+import { Desktop } from '../src/desktop.mjs';
+import { deepSeekTools } from './deepseek.mjs';
 
-test('真实 Codex CLI App Server，隔离账户和本地固定响应，验证新建与续聊', {timeout:65000},async t=>{
+test('真实 Codex CLI App Server，隔离账户和本地固定响应，验证新建与续聊',
+  {timeout:65000},t=>conversation(t));
+const harness=process.env.LAN_AGENT_DSH_ROOT;
+test('DeepSeek Harness MCP 客户端到 Codex，验证首条会话位置与续聊',
+  {timeout:65000,skip:harness?false:'设置 LAN_AGENT_DSH_ROOT 后运行 Harness 集成测试'},t=>conversation(t,harness));
+
+async function conversation(t,dshRoot){
   const dir=fs.mkdtempSync(join(tmpdir(),'lan-app-test-'));
   const env={HOME:dir,USERPROFILE:dir,CODEX_HOME:dir,LOCALAPPDATA:dir,APPDATA:dir};
   for(const k of ['Path','PATH','SystemRoot','WINDIR','ComSpec','TMP','TEMP','OS','PATHEXT','PROCESSOR_ARCHITECTURE']) if(process.env[k]) env[k]=process.env[k];
@@ -47,18 +56,58 @@ test('真实 Codex CLI App Server，隔离账户和本地固定响应，验证�
   const options={env,fixture:true};
   const api=new AppServer(dir,options);
   try{await api.init();await assert.rejects(api.checkLogin(),/ChatGPT/);}finally{await api.close();}
-  const db=new Store(join(dir,'host-state'));
-  const host=new Host({root:dir,db,approve:async()=>true,execute:input=>runCodex(input,options),log:console.log});
   const scope={ip:'127.0.0.1',port:0,key:newKey()};
+  const receiver=join(dir,'.lan-agent');
+  putConfig(receiver,'host',scope);
+  const db=new Store(peerFolder(receiver,'inbox',scope.key));
+  const host=new Host({root:dir,db,approve:async()=>true,execute:input=>runCodex(input,options),log:console.log});
   const socket=await serve(scope,r=>host.handle(r));
   const a=fs.mkdtempSync(join(tmpdir(),'lan-controller-'));
   const data=join(a,'.lan-agent');
   putConfig(data,'peer',{...scope,port:socket.address().port});
+  t.after(async()=>{socket.close();await host.shutdown();db.close();});
+  const localEnv={...env,HOME:a,USERPROFILE:a,CODEX_HOME:a,APPDATA:a,LOCALAPPDATA:a};
+  const call=dshRoot?await deepSeekTools(t,dshRoot,data,localEnv):await codexTools(t,a,data,localEnv);
+  assert.equal((await call('remote_status',{})).scope,'project-files-v1');
+  assert.deepEqual(await call('remote_list',{}),[]);
+  async function ask(prompt,id){
+    const answer=await call('remote_ask',{prompt,...(id?{id}:{}),wait:25});
+    assert.equal(answer.status,'completed');
+    return answer;
+  }
+  const first=await ask('lan first question 123');
+  const threadId=db.read(first.id).threadId;
+  assert.equal(new Desktop(data).list('mirror')[0].id,first.id);
+  assert.equal(new Desktop(receiver).list('inbox')[0].id,first.id);
+  assert.equal(first.mirror,join(peerFolder(data,'mirror',scope.key),first.id+'.md'));
+  assert.ok(threadId);
+  const second=await ask('lan second question 789',first.id);
+  assert.equal(second.id,first.id);
+  assert.notEqual(db.read(second.id).threadId,threadId);
+  assert.equal((await call('remote_history',{id:first.id})).total,4);
+  assert.equal((await call('remote_list',{offline:true})).length,1);
+  const check=new AppServer(dir,options);
+  try{
+    await check.init();
+    const {data:threads}=await check.call('thread/list',{limit:50});
+    assert.ok(!threads.some(x=>[threadId,db.read(first.id).threadId].includes(x.id)));
+  }finally{await check.close();}
+  assert.equal(second.total,4);
+  assert.deepEqual(second.messages.filter(m=>m.role==='agent').map(m=>m.text),['fixed reply 2','fixed reply 3']);
+  assert.ok(second.mirror.startsWith(a));
+  assert.match(fs.readFileSync(second.mirror,'utf8'),/fixed reply 3/);
+  assert.match(requests[1],/read-this-local-fixture/);
+  assert.ok(requests[2].includes('lan first question 123')&&requests[2].includes('fixed reply 2'));
+  const tools=JSON.parse(requests[0]).tools;
+  assert.deepEqual(tools.map(t=>t.name).sort(),['project_list','project_read']);
+}
+
+async function codexTools(t,a,data,env){
   const market=build(data);
   const spec=JSON.parse(fs.readFileSync(join(market,'plugins','lan-agent','.mcp.json'),'utf8')).mcpServers.lan_agent;
-  const plugin=spawn(spec.command,spec.args,{cwd:a,env:{...env,HOME:a,USERPROFILE:a,CODEX_HOME:a},windowsHide:true});
+  const plugin=spawn(spec.command,spec.args,{cwd:a,env,windowsHide:true});
   const lines=createInterface({input:plugin.stdout});
-  t.after(async()=>{plugin.stdin.end();socket.close();await host.shutdown();db.close();});
+  t.after(()=>plugin.stdin.end());
   let seq=0;
   async function rpc(method,params){
     const line=once(lines,'line',{signal:AbortSignal.timeout(35000)});
@@ -68,24 +117,9 @@ test('真实 Codex CLI App Server，隔离账户和本地固定响应，验证�
   }
   assert.ok((await rpc('initialize',{protocolVersion:'2025-06-18'})).capabilities.tools);
   assert.equal((await rpc('tools/list',{})).tools.length,10);
-  async function ask(prompt,id){
-    const res=await rpc('tools/call',{name:'remote_ask',arguments:{prompt,id,wait:25}});
+  return async(name,args)=>{
+    const res=await rpc('tools/call',{name,arguments:args});
     assert.ok(!res.isError,res.content[0].text);
-    const answer=JSON.parse(res.content[0].text);
-    assert.equal(answer.status,'completed');
-    return answer;
-  }
-  const first=await ask('lan first question 123');
-  const threadId=db.read(first.id).threadId;
-  assert.ok(threadId);
-  const second=await ask('lan second question 789',first.id);
-  assert.notEqual(db.read(second.id).threadId,threadId);
-  assert.equal(second.total,4);
-  assert.deepEqual(second.messages.filter(m=>m.role==='agent').map(m=>m.text),['fixed reply 2','fixed reply 3']);
-  assert.ok(second.mirror.startsWith(a));
-  assert.match(fs.readFileSync(second.mirror,'utf8'),/fixed reply 3/);
-  assert.match(requests[1],/read-this-local-fixture/);
-  assert.ok(requests[2].includes('lan first question 123')&&requests[2].includes('fixed reply 2'));
-  const tools=JSON.parse(requests[0]).tools;
-  assert.deepEqual(tools.map(t=>t.name).sort(),['project_list','project_read']);
-});
+    return JSON.parse(res.content[0].text);
+  };
+}

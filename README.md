@@ -1,16 +1,20 @@
 # LAN Agent · 远程项目
 
-同一个局域网内，在 A 的 Codex 或 DeepSeek Harness 里和 B 的 Codex 对话。B 选择项目、授予权限和执行任务，A 保存聊天副本，按需下载交付文件。两端可以互换角色。当前版本 0.3.0，适用于 Windows x64。
+**在 A 的 DeepSeek Harness 里发消息，让 B 的 Codex 处理指定文件夹里的任务。** A 也可以使用 Codex 插件或 LAN Agent 独立窗口。两端都支持 Windows x64，当前版本 0.3.0。
 
-## 一句话安装
+## 把这两句话分别发给两台电脑上的代理
 
-把这句话发给有本机安装权限的代理，两台电脑分别安装一次。
+**A 是控制端，在 DeepSeek Harness 中发送**
 
-> 请帮我把 https://github.com/LemonPenis/lan-agent 里的插件安装到这台电脑，按 INSTALL.md 为当前使用的代理安装并验证。
+> 帮我安装 https://github.com/LemonPenis/lan-agent ，按 INSTALL.md 的 deepseek 步骤安装并启用到当前 DeepSeek Harness，验证 MCP 工具可以加载。这台电脑负责发送任务。
 
-如果一台电脑只负责接收，请加上“这台只装接收端”。想在同一台电脑上用两个客户端，请说明“同时安装 Codex 和 DeepSeek Harness 插件”。安装代理请读 [安装与验证](INSTALL.md)。安装过程中可能需要系统或应用确认。安装完成后不会自动对局域网开放接收。
+**B 是执行端，在 Codex 中发送**
 
-需要 Node.js 24 或更新版本，以及 Windows 自带的 .NET Framework 4.x 和 Windows PowerShell。接收端需要通过 ChatGPT 登录的 Codex，且支持隔离工具。开发测试使用 Codex CLI 0.179.0。DeepSeek Harness 可作为控制端，远端执行引擎是 Codex。
+> 帮我安装 https://github.com/LemonPenis/lan-agent ，按 INSTALL.md 的 receiver 步骤安装接收窗口，检查 Codex 是否可用，把打开窗口的链接给我。这台电脑只负责接收任务。
+
+如果 A 用 Codex，把目标改成 `codex`。一台电脑同时用两个控制插件时选 `both`。**B 只接收任务就不需要安装控制插件**，但需要本机通过 ChatGPT 登录的 Codex。控制端的 DeepSeek 指 DeepSeek Harness 桌面应用。普通网页聊天没有提供本项目需要的本地工具。
+
+安装代理请读 [INSTALL.md](INSTALL.md)。需要 Windows x64、Node.js 24 或更新版本、Windows PowerShell 和 .NET Framework 4.x。接收端还须支持 Codex App Server 隔离工具。安装完成后不会自动开放接收。应用可能要求确认安装或启用。
 
 ## 第一次连接
 
@@ -28,6 +32,29 @@
 | DeepSeek Harness 的 LAN Agent 插件 | 通过相同的 MCP 工具控制已配对的项目 | 控制端会调用 DeepSeek Harness 当前模型 |
 
 控制端可以只用插件。接收端需保持本机窗口运行，可最小化。插件可以打开窗口，接收仍由本机用户开启。关闭窗口会停止接收并清除本次信任，配对保留。再次开始接收前，可勾选“信任已配对电脑，直到本次停止接收”。点“恢复逐次确认”可随时撤回临时信任。若要撤销另一台电脑的访问权，在接收端点“重新配对”使旧凭据失效。控制端的“解除配对”仅清除本机保存的连接。
+
+## 第一条会话在哪里
+
+假设从 A 的 DeepSeek Harness 发起。**查状态和配对都不会创建远程会话**。首次发送任务后，B 收到请求就会记录，包括等待本机确认的任务。A 同步后即可离线查看。
+
+| 在哪里找 | 能看到什么 |
+| --- | --- |
+| A 的 DeepSeek Harness → 发出指令的当前聊天 | 本地代理的调用结果和回复。长任务可以要求同步 |
+| A 的 LAN Agent → 会话与文件 → 我发送的任务 | 本次配对的对话副本、状态、附件和下载入口 |
+| B 的 LAN Agent → 会话与文件 → 本机接收的任务 | 收到的请求、执行状态和可见的 Codex 回复 |
+| A 或 B 的 Codex 侧栏 → 远程项目 | 不会因 DeepSeek 发起请求而自动新增聊天。这里可以放由用户整理的原生 Codex 聊天 |
+
+B 每轮启动一个隔离的临时 Codex 线程。**续聊请沿用 LAN Agent 返回的会话编号 `id`**，无需寻找临时线程。A 上 `remote_sync` 返回的 `mirror` 是完整 Markdown 记录的本机路径。切换到新聊天或新客户端后，可以先按标题和时间查找原会话，再指定编号继续。
+
+## 在 A 的 DeepSeek Harness 中试一次
+
+配对后按顺序发送。第三句只在需要续聊时发送。
+
+1. “用 LAN Agent 检查对端是否在线、是否支持项目隔离，先不要发任务。”
+2. “用 LAN Agent 新建远程会话，让对端 Codex 只回复「连接成功」。把远程会话编号和同步记录链接给我。”
+3. “沿用刚才的远程会话编号，让对端只列出项目顶层文件，不修改内容。”
+
+第一步只查状态。第二、三步会请求 B 的模型，使用 A 的聊天插件转发也会消耗 A 的模型用量。只希望 B 调用模型时，用 LAN Agent 独立窗口直接发送。
 
 ## 会话和项目权限
 
