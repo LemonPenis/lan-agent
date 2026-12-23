@@ -10,11 +10,11 @@ const uuid={type:'string',format:'uuid'};
 const wait={type:'integer',minimum:0,maximum:30,description:'最长等待秒数，待确认或运行中可稍后继续同步'};
 const defs=[
   ['remote_discover','仅在用户要连接时，接收主动邀请的 LAN Agent 设备广播，返回临时的候选编号。',{},[]],
-  ['remote_pair','用户选中对端后发起配对。立即向用户展示 match 供两端核对。对方确认后再查 remote_status。',{id:uuid},['id']],
-  ['remote_panel','用户要求开启本机接收或配对界面时打开本地 LAN Agent。不会自动开放接收。',{},[]],
-  ['remote_status','检查已配对电脑是否在线和项目模式，不发起模型请求',{},[]],
+  ['remote_pair','用户选中被控端后发起配对。立即向用户展示 match 供两端核对。对方确认后再查 remote_status。',{id:uuid},['id']],
+  ['remote_panel','用户要求打开本机窗口时使用。若本机曾开启在线直连，打开后会恢复已授权项目。',{},[]],
+  ['remote_status','已配对时直接检查在线状态、项目模式和直连权限，无需再查找或邀请，不发起模型请求',{},[]],
   ['remote_list','列出当前配对下的会话。offline 为 true 时读取本机副本',{offline:{type:'boolean'}},[]],
-  ['remote_ask','仅当用户明确要求向对端发送消息时使用。逐字转发，返回会话 id。续聊必须沿用同一个 id。连接超时后不要重复发送。',{prompt:{type:'string',maxLength:32000},id:uuid,requestId:uuid,wait},['prompt']],
+  ['remote_ask','仅当用户明确要求向被控端发送消息时使用。逐字转发，返回会话 id。续聊必须沿用同一个 id。连接超时后不要重复发送。',{prompt:{type:'string',maxLength:32000},id:uuid,requestId:uuid,wait},['prompt']],
   ['remote_sync','增量同步到本机，返回最近消息及完整 Markdown 记录路径。不会重新发送任务。',{id:uuid,wait},['id']],
   ['remote_history','离线读取已同步的消息',{id:uuid,limit:{type:'integer',minimum:1,maximum:50}},['id']],
   ['remote_stop','在用户要求时停止指定会话当前任务',{id:uuid},['id']],
@@ -50,7 +50,7 @@ export async function callTool(home,name,args,pairClient){
     if(name==='remote_status')return {paired:false,pending:false,failed:true,help:'刚才的配对未成功。原有设置保留，请重新配对。'};
     if(name==='remote_ask')throw Error('配对未成功，不会向原设备发送任务。请重新配对或在新会话中检查连接。');
   }
-  if(name==='remote_status'&&!config(home,'peer')) return {paired:false,help:'请让对方点“允许配对”，然后查找电脑。'};
+  if(name==='remote_status'&&!config(home,'peer')) return {paired:false,help:'首次请让对方开始接收，再查找电脑。'};
   const client=new Client(home);
   try {return await client.action(name,args);}
   finally {client.close();}
@@ -83,7 +83,7 @@ export async function mcp(home){
     try {message=JSON.parse(line);}catch{send({id:null,error:{code:-32700,message:'invalid JSON'}});return;}
     const {id,method,params}=message||{};
     if(id==null) return;
-    if(method==='initialize') send({id,result:{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'lan-agent',version:'0.5.0'}}});
+    if(method==='initialize') send({id,result:{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'lan-agent',version:'0.6.0'}}});
     else if(method==='ping') send({id,result:{}});
     else if(method==='tools/list') send({id,result:{tools}});
     else if(method==='tools/call'){

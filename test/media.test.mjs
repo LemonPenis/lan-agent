@@ -64,7 +64,7 @@ test('直聊窗口可发图、同步临时回复、显示附件卡片，且只�
   assert.equal(sender.list('mirror')[0].status,'completed');
   assert.deepEqual(fs.readdirSync(root),[]);
 });
-test('必须先批准才能传原件，分块后内容一致，聊天没有控制端的路径',{timeout:16000},async t=>{
+test('必须先批准才能传原件，分块后内容一致，聊天没有操控端的路径',{timeout:16000},async t=>{
   let received;
   const {sender,host,root,confirm}=await pair(t,true,async({inputs,emit})=>{received=inputs;emit('agent','OK');});
   const file=path.join(tmp(),image.name);

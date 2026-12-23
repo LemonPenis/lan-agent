@@ -135,7 +135,7 @@ namespace Lan {
     Action("SourceZip",()=>GetRelease(false));
   }
   async Task GetRelease(bool install){
-    if(!ready||updating||refreshing||busy>1||downloading||preparing||sending||active||approval!="")
+    if(!ready||updating||refreshing||reconnecting||busy>1||downloading||preparing||sending||active||approval!="")
       throw new Exception("请等待当前操作完成。");
     if(install&&(receiving||locked||Field("Draft").Text.Length>0||chosen.Count>0))
       throw new Exception("更新会重启窗口，请先停止接收、完成当前任务并保存草稿。");

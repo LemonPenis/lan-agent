@@ -44,7 +44,7 @@ export class Store {
   commit(chat) {
     chat.rev++;
     chat.updated=new Date().toISOString();
-    if(!this.write(chat)) throw Error('另一个执行进程修改了会话，请重启接收端。');
+    if(!this.write(chat)) throw Error('另一个执行进程修改了会话，请重启被控端。');
   }
   transcript(id) { return join(this.dir,uuid(id)+'.md'); }
   mirror(chat) {
@@ -54,7 +54,7 @@ export class Store {
     const quoted=value=>String(value).split(/\r?\n/).map(s=>'    '+s).join('\n');
     const doc=['# 远程会话',current.id+' · '+current.status+' · '+current.updated];
     for(const event of current.messages) {
-      doc.push('## '+({user:'发给执行端',agent:'执行端回复',progress:'进展',error:'未完成',system:'状态'}[event.role]||'记录'),quoted(event.text));
+      doc.push('## '+({user:'发给被控端',agent:'被控端回复',progress:'进展',error:'未完成',system:'状态'}[event.role]||'记录'),quoted(event.text));
       for(const m of event.media||[])doc.push(quoted((m.kind==='video'?'视频 · '+m.count+' 帧':'图片')+' · '+m.name));
       for(const f of event.files||[]) doc.push(quoted(f.name+' · '+f.size+' 字节 · lanagent://'+current.id+'/'+f.id));
     }

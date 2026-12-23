@@ -14,8 +14,8 @@ import { publish } from '../src/files.mjs';
 
 async function setup(t,settings={}){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lan-双机-'));
-  const home=path.join(dir,'A');
-  const b=path.join(dir,'B');
+  const home=path.join(dir,'操控端');
+  const b=path.join(dir,'被控端');
   const db=new Store(path.join(b,'state'));
   const root=fs.realpathSync.native(b);
   const host=new Host({db,root,approve:async()=>true,...settings});
@@ -38,7 +38,7 @@ test('配对连接只允许指定的内网和正确的密钥',async t=>{
   assert.equal((await callTool(home,'remote_status',{})).mode,'read-only');
   await assert.rejects(callTool(home,'remote_ask',{prompt:'test',root:'C:\\'}),/参数/);
 });
-test('不向缺少项目隔离的旧接收端发送内容',async t=>{
+test('不向缺少项目隔离的旧被控端发送内容',async t=>{
   const {client}=await setup(t);
   const calls=[];
   client.request=async q=>{calls.push(q);return {protocol:1};};
@@ -63,7 +63,7 @@ test('MCP 转发、原会话续聊、幂等、离线副本、断网后补齐',as
     ran++;
     emit('thread',thread);
     await sleep(55);
-    emit('agent','B 已处理 '+prompt);
+    emit('agent','被控端已处理 '+prompt);
   }});
   const nonce=randomUUID();
   const started=await callTool(home,'remote_ask',{prompt:'你好',requestId:nonce,wait:0});
@@ -80,11 +80,11 @@ test('MCP 转发、原会话续聊、幂等、离线副本、断网后补齐',as
   srv.close();
   const history=await callTool(home,'remote_history',{id:nonce});
   assert.equal(history.total,4);
-  assert.equal(history.messages[3].text,'B 已处理 再来一次');
-  assert.match(fs.readFileSync(history.mirror,'utf8'),/B 已处理 再来一次/);
+  assert.equal(history.messages[3].text,'被控端已处理 再来一次');
+  assert.match(fs.readFileSync(history.mirror,'utf8'),/被控端已处理 再来一次/);
   assert.equal(ran,2);
 });
-test('等待授权时可以停止，执行端拒绝时不启动任务',async t=>{
+test('等待授权时可以停止，被控端拒绝时不启动任务',async t=>{
   let ran=0;
   const {client}=await setup(t,{approve:({signal,prompt})=>prompt==='拒绝'?false:new Promise(r=>signal.addEventListener('abort',()=>r(false))),execute:()=>ran++});
   const {id,status}=await client.action('remote_ask',{prompt:'等待',wait:0});

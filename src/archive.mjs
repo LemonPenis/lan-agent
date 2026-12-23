@@ -156,7 +156,7 @@ export class ProjectArchive {
       const snap=await inventory(this.root,signal);
       signal.throwIfAborted();
       const {count,total,skipped}=snap;
-      const prompt='对端请求下载当前项目的 ZIP 压缩包。\n\n'+count+' 个文件 · '+(total/1048576).toFixed(2)+' MiB · 跳过 '+skipped+' 项\n包含项目内普通文件、图片、视频、输入及输出素材。已排除点开头的文件和目录、链接及部分常见密钥文件，其他文件可能含有私人信息。\n\n本次允许仅对这个压缩包有效。';
+      const prompt='操控端请求下载当前项目的 ZIP 压缩包。\n\n'+count+' 个文件 · '+(total/1048576).toFixed(2)+' MiB · 跳过 '+skipped+' 项\n包含项目内普通文件、图片、视频、输入及输出素材。已排除点开头的文件和目录、链接及部分常见密钥文件，其他文件可能含有私人信息。\n\n本次允许仅对这个压缩包有效。';
       if(!await this.approve({id:job.id,archive:true,prompt,signal})){job.state='denied';return;}
       clearTimeout(timeout);signal.throwIfAborted();
       job.state='packing';job.info={count,total,skipped};
@@ -166,7 +166,7 @@ export class ProjectArchive {
       job.result=await writeArchive(this.root,snap,job.file,signal,n=>{job.read=n;});
       signal.throwIfAborted();
       job.fd=fs.openSync(job.file,'r');job.state='ready';
-      this.notify('正在向对端传输项目压缩包…');
+      this.notify('正在向操控端传输项目压缩包…');
     }catch(e){
       job.state=signal.aborted?'cancelled':'failed';
       this.notify(signal.aborted?'项目下载已取消。':'无法打包项目。'+e.message);
@@ -188,7 +188,7 @@ export async function downloadProject(request,target,signal,progress){
   if(!path.isAbsolute(target)||path.extname(target).toLowerCase()!=='.zip'||fs.existsSync(target))
     throw Error('请选择一个尚不存在的 ZIP 文件名。');
   const info=await request({op:'info'});
-  if(info.projectZip!==1)throw Error('请先将对端接收窗口更新到 0.5.0 或更高版本。');
+  if(info.projectZip!==1)throw Error('请先将被控端窗口更新到 0.5.0 或更高版本。');
   const id=uuid((await request({op:'zipStart'})).id);
   const tmp=path.join(path.dirname(target),'.lan-'+randomUUID()+'.part');
   let fd,created=false;
@@ -198,7 +198,7 @@ export async function downloadProject(request,target,signal,progress){
       signal.throwIfAborted();
       status=await request({op:'zipStatus',id});
       if(status.state==='ready')break;
-      if(!['waiting','packing'].includes(status.state))throw Error(status.state==='denied'?'接收端未批准项目下载。':'对端已取消或无法生成压缩包，请检查接收窗口。');
+      if(!['waiting','packing'].includes(status.state))throw Error(status.state==='denied'?'被控端未批准项目下载。':'被控端已取消或无法生成压缩包，请检查接收窗口。');
       progress(status.state,status.read,status.total||0);
       await sleep(450,undefined,{signal});
     }

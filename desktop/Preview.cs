@@ -41,7 +41,7 @@ namespace Lan {
      });
      Dispatcher.PushFrame(frame);
      if(failure!=null)throw failure;
-     var state=new {peer="10.23.4.51",root=@"C:\Example",receiving=false,hasController=false,trusted=false,legacy=true,write=false,plugin="0.1.0",ip="",ips=new[]{"10.23.4.50"}};
+     var state=new {peer="10.23.4.51",peerId="test",direct=false,controller="",root=@"C:\Example",receiving=false,hasController=false,trusted=false,legacy=true,write=false,plugin="0.1.0",ip="",ips=new[]{"10.23.4.50"}};
      Apply(state,true);
      Note("检测到旧版配对。请先关闭旧接收窗口，新版会保留本机历史记录。");
      Label("Machine").Text="WORKSTATION";
@@ -79,11 +79,26 @@ namespace Lan {
        Snap(dir,grid,p,1030,703);
      }
      Get<RadioButton>("NavHost").IsChecked=true;
+     var bound=new {peer="",peerId="",direct=true,controller="STUDIO-PC",root=@"C:\Example",receiving=true,hasController=true,trusted=true,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}};
+     Apply(bound,true);
+     if(Shown("Copy")||!Shown("AutoLink")||!Btn("Rotate").IsEnabled||!direct||!receiving)throw new Exception("Unexpected direct controls");
+     Snap(dir,grid,"Direct",1030,730);
+     Console.WriteLine("PASS: direct host, change pairing and stop controls");
+     Apply(new {peer="",peerId="",direct=false,controller="STUDIO-PC",root=@"C:\Example",receiving=false,hasController=true,trusted=false,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}},true);
+     Snap(dir,grid,"EnableDirect",1030,730);
+     Apply(new {peer="",peerId="",direct=false,controller="",root=@"C:\Example",receiving=true,hasController=false,trusted=false,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}},true);
+     Label("Activity").Text="正在等待操控端请求。";
+     OnNotice("pairConfirm",new {token="first",name="STUDIO-PC",ip="10.23.4.51",match="12345 67890",write=false});
+     if(!Shown("PairDirect"))throw new Exception("Direct option missing");
+     Snap(dir,grid,"First",892,610);
+     OnNotice("dismiss",new {token="first"});
+     Show("PairDirect",false);
+     Label("ConfirmTitle").Text="收到远程任务";
      Field("Prompt").Text="请检查项目中本周的更新，整理出一份摘要。";
      Label("Scope").Text=@"C:\Example · 只读";
      Show("Confirm",true);Snap(dir,grid,"Prompt",892,598);
-     OnNotice("confirm",new {token="test",archive=true,write=false,prompt="对端请求下载当前项目的 ZIP 压缩包。\n\n18 个文件 · 21.62 MiB · 跳过 2 项\n包含项目内普通文件、图片、视频、输入及输出素材。已排除点开头的文件和目录、链接及部分常见密钥文件，其他文件可能含有私人信息。\n\n本次允许仅对这个压缩包有效。"});
-     if(!Shown("Confirm")||Shown("Trust")||!zipQuestion)throw new Exception("Unexpected ZIP approval controls");
+     OnNotice("confirm",new {token="test",archive=true,write=false,prompt="操控端请求下载当前项目的 ZIP 压缩包。\n\n18 个文件 · 21.62 MiB · 跳过 2 项\n包含项目内普通文件、图片、视频、输入及输出素材。已排除点开头的文件和目录、链接及部分常见密钥文件，其他文件可能含有私人信息。\n\n本次允许仅对这个压缩包有效。"});
+     if(!Shown("Confirm")||Shown("Trust")||Shown("PairDirect")||!zipQuestion)throw new Exception("Unexpected ZIP approval controls");
      Snap(dir,grid,"ZipPrompt",892,598);
      OnNotice("dismiss",new {token="test"});
      OnNotice("confirm",new {token="task",archive=false,write=false,prompt="检查项目"});

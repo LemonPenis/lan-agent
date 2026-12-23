@@ -110,9 +110,9 @@ namespace Lan {
     }
     bool any=chosen.Count>0;
     Show("Strip",any);Show("Originals",any);Show("Direct",!any);
-    Label("ChatTitle").ToolTip="对端 Codex · GPT-6.3 Astra · 极高";
+    Label("ChatTitle").ToolTip="被控端 Codex · GPT-6.3 Astra · 极高";
     if(!any)Get<CheckBox>("Originals").IsChecked=false;
-    Label("Hint").Text=any?"想让 Codex 关注哪些细节？":"给对端 Codex 发消息，也可粘贴图片或拖入视频…";
+    Label("Hint").Text=any?"想让 Codex 关注哪些细节？":"给被控端 Codex 发消息，也可粘贴图片或拖入视频…";
   }
   void Discard(Chosen item){
     chosen.Remove(item);

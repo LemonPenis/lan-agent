@@ -69,19 +69,19 @@ export class AppServer {
     });
   }
   async init(){
-    await this.call('initialize',{clientInfo:{name:'lan_agent',version:'0.5.0'},capabilities:{experimentalApi:true}});
+    await this.call('initialize',{clientInfo:{name:'lan_agent',version:'0.6.0'},capabilities:{experimentalApi:true}});
     this.send({method:'initialized'});
   }
   async checkLogin(){
     const {account}=await this.call('account/read',{refreshToken:false});
-    if(account?.type!=='chatgpt') throw Error('请在执行端通过 ChatGPT 登录 Codex CLI。为避免意外计费，不使用 API Key。');
+    if(account?.type!=='chatgpt') throw Error('请在被控端通过 ChatGPT 登录 Codex CLI。为避免意外计费，不使用 API Key。');
     return 'chatgpt';
   }
   async checkRemoteModel(){
     const {data}=await this.call('model/list',{includeHidden:true,limit:200});
     const model=data.find(item=>item.model===remoteModel||item.id===remoteModel);
     if(!model?.supportedReasoningEfforts?.some(item=>item.reasoningEffort===remoteEffort))
-      throw Error('接收端无法启用 GPT-6.3 Astra · 极高，请检查本机 Codex 版本与账号。');
+      throw Error('被控端无法启用 GPT-6.3 Astra · 极高，请检查本机 Codex 版本与账号。');
   }
   async visibleHistory(root,id) {
     const threadId=uuid(id);
@@ -130,7 +130,7 @@ export async function runCodex({root,write,history=[],prompt,inputs=[],emit,sign
        response.sandbox.networkAccess!==false||response.instructionSources?.length)
       throw Error('当前 Codex 无法确认工具隔离，已拒绝执行，请更新客户端。');
     if(response.model!==remoteModel||response.reasoningEffort!==remoteEffort)
-      throw Error('接收端无法启用 GPT-6.3 Astra · 极高，任务已停止。');
+      throw Error('被控端无法启用 GPT-6.3 Astra · 极高，任务已停止。');
     const {thread}=response;
     api.projectCall=p=>{
       if(p.threadId!==thread.id)throw Error('会话不匹配');
@@ -151,7 +151,7 @@ export async function runCodex({root,write,history=[],prompt,inputs=[],emit,sign
     const finished=new Promise((resolve,reject)=>{done=resolve;fail=reject;});
     finished.catch(()=>{});
     api.onFail=fail;
-    api.onBlock=()=>emit('progress','有操作需要在执行端本地批准，本次未授权。');
+    api.onBlock=()=>emit('progress','有操作需要在被控端本地批准，本次未授权。');
     const cancel=()=>{
       if(activeId) api.call('turn/interrupt',{threadId:thread.id,turnId:activeId}).catch(()=>{});
       cancelTimer=setTimeout(()=>fail(Error('已请求停止')),3500);
@@ -167,7 +167,7 @@ export async function runCodex({root,write,history=[],prompt,inputs=[],emit,sign
       }
       if(method==='turn/completed' && (!activeId||activeId===p.turn.id)){
         if(p.turn.status==='completed') done();
-        else fail(Error(p.turn.status==='interrupted'?'已停止':'Codex 未完成本轮任务，请在执行端查看。'));
+        else fail(Error(p.turn.status==='interrupted'?'已停止':'Codex 未完成本轮任务，请在被控端查看。'));
       }
     };
     try {

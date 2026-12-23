@@ -11,7 +11,7 @@ function tools(){
     const exe=join(dir,'ffmpeg.exe'),probe=join(dir,'ffprobe.exe');
     if(existsSync(exe)&&existsSync(probe))return {exe,probe};
   }
-  throw Error('视频取帧需要控制端安装 FFmpeg 和 FFprobe。安装后重启窗口。');
+  throw Error('视频取帧需要操控端安装 FFmpeg 和 FFprobe。安装后重启窗口。');
 }
 // Decode only an explicitly selected local container on the sending device.
 // No URLs, playlists or remote media paths are passed to either program.

@@ -72,18 +72,21 @@ export function serve({ip,port,key}, handle) {
     server.listen(port,ip,()=>resolve(server));
   });
 }
-export function request(peer, command) {
+export function request(peer, command, connectTimeout=16000) {
   const {ip,port,key}=parsePair(pairingCode(peer));
   const data=frame(command);
   return new Promise((resolve,reject)=>{
+    let connected=false;
     const socket=tls.connect({...tlsProfile,host:ip,port,
       // DHE-PSK verifies the peer's key during handshake, without certificates.
       checkServerIdentity:()=>undefined,
       pskCallback:()=>({identity:'lan-agent-1',psk:Buffer.from(key,'base64url')})
-    },()=>socket.write(data));
+    },()=>{connected=true;clearTimeout(handshake);socket.write(data);});
+    const handshake=setTimeout(()=>socket.destroy(Error('连接超时')),connectTimeout);
+    const failed=message=>reject(Object.assign(Error(message),{beforeConnect:!connected}));
     const deadline=setTimeout(()=>socket.destroy(Error('远端超时')),16000);
-    socket.on('error',e=>reject(Error('无法连接执行端，请检查地址、配对与接收窗口。'+(e.code||e.message))));
-    socket.on('close',()=>{clearTimeout(deadline);reject(Error('远端已断开，请重新同步。'));});
+    socket.on('error',e=>failed('无法连接被控端，请检查地址、配对与接收窗口。'+(e.code||e.message)));
+    socket.on('close',()=>{clearTimeout(handshake);clearTimeout(deadline);failed('远端已断开，请重新同步。');});
     readOne(socket,res=>{
       socket.end();
       if(res.ok) resolve(res.result); else reject(Error(res.error||'请求失败'));

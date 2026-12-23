@@ -63,7 +63,7 @@ test('整包下载独立授权，保留媒体和空目录，禁止越界并验�
   await last;await sender.handle('cancelDownloads');await stopped;
   assert.equal(zip.active,null);assert.equal(host.pending,null);
 });
-test('授权后替换文件、校验失败或旧版对端均不会生成可下载文件',async()=>{
+test('授权后替换文件、校验失败或旧版被控端均不会生成可下载文件',async()=>{
   const root=tmp(),file=path.join(root,'a.txt'),signal=new AbortController().signal;
   fs.writeFileSync(file,'before');
   const snap=await inventory(root,signal);

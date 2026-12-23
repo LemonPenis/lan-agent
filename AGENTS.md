@@ -4,8 +4,8 @@
 
 先阅读 [INSTALL.md](INSTALL.md)，按用户的角色只选择一个安装目标。安装流程到客户端启用和状态核对才算完成。用户只想安装或试用时，不需要提交、推送代码或改动仓库设置。
 
-- DeepSeek Harness 控制端选 `deepseek`，生成本地插件包后再用 Harness 的插件管理器安装并启用。
-- Codex 控制端选 `codex`，同时需要两种控制插件时选 `both`。
+- DeepSeek Harness 操控端选 `deepseek`，生成本地插件包后再用 Harness 的插件管理器安装并启用。
+- Codex 操控端选 `codex`，同时需要两种控制插件时选 `both`。
 - 只用本机 Codex 接收任务选 `receiver`。用独立窗口直接发送也可以选这个目标。
 
 ## 维护代码

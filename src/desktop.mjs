@@ -8,6 +8,7 @@ import { base, config, putConfig, Store, uuid } from './store.mjs';
 import { Client, peerFolder } from './client.mjs';
 import { ProjectArchive,downloadProject } from './archive.mjs';
 import {stageUpdate,applyUpdate,acknowledge} from './update.mjs';
+import {authorized,folderId,permission,responder,restoreAddress} from './direct.mjs';
 import { Host } from './host.mjs';
 import { AppServer } from './codex.mjs';
 import { request, serve, addresses, newKey, pairingCode, parsePair } from './net.mjs';
@@ -57,11 +58,14 @@ export class Desktop {
   state(){
     const previous=config(this.home,'host');
     const receiver=this.receiver;
+    const direct=authorized(previous),peer=this.peer;
     const plugin=config(path.join(this.home,'lan-marketplace','plugins','lan-agent','.codex-plugin'),'plugin');
     return {
       ips:(this.options.addresses||addresses)(),root:receiver?.root||previous?.root||'',
-      ip:receiver?.scope.ip||previous?.ip||'',legacy:!!previous&&!previous.scoped,hasController:!!previous?.paired,trusted:!!this.trustDevice,
-      receiving:!!receiver,write:!!receiver?.host.write,peer:this.peer?.ip||'',
+      ip:receiver?.scope.ip||previous?.ip||'',legacy:!!previous&&!previous.scoped,hasController:!!previous?.paired,trusted:!!this.trustDevice||this.grants.size>0,
+      direct,controller:previous?.controller||'',discovering:!!this.offer,
+      receiving:!!receiver,write:receiver?receiver.host.write:direct&&previous.direct.write,
+      peer:peer?.ip||'',peerId:peer?path.basename(peerFolder(this.home,'mirror',peer.key)):'',
       plugin:plugin?.version||'',task:this.active?.id||''
     };
   }
@@ -83,6 +87,41 @@ export class Desktop {
       this.event('confirm',{token,id,prompt,archive,write:this.receiver.host.write});
     });
   }
+  async resume(){
+    const saved=config(this.home,'host');
+    if(!authorized(saved))return this.state();
+    const ip=restoreAddress(saved,(this.options.addresses||addresses)(),this.options.adapter);
+    if(this.receiver){
+      if(!this.receiver.direct||this.active||this.receiver.scope.ip===ip)return this.state();
+      await this.stop();
+    }
+    return this.start({ip,folder:saved.root,write:saved.direct.write},saved);
+  }
+  listenForReconnect(r){
+    if(r.discovery)return;
+    r.discovery=responder(r.scope,()=>{
+      if(this.receiver===r)this.event('warning',{message:'地址变更检测不可用，仍可使用当前地址直连。'});
+    });
+  }
+  setDirect(enabled){
+    const r=this.receiver;
+    const saved=config(this.home,'host');
+    if(enabled&&(!r||!saved?.paired||saved.key!==r.scope.key||r.id!==folderId(r.root)||this.pairPending||this.pending))
+      throw Error('请先在本机确认配对并检查项目目录。');
+    if(saved){
+      if(enabled)saved.direct=permission(saved,r.host.write,this.options.adapter);
+      else delete saved.direct;
+      putConfig(this.home,'host',saved);
+    }
+    this.grants.clear();
+    this.trustDevice=enabled;
+    if(r){
+      r.direct=enabled;
+      if(enabled)this.listenForReconnect(r);
+      else {r.discovery?.close();r.discovery=null;}
+    }
+    return this.state();
+  }
   async invite(){
     const r=this.receiver;
     if(!r||this.active||this.pending)throw Error('请先开始接收并等待当前任务结束。');
@@ -99,10 +138,20 @@ export class Desktop {
           signal.removeEventListener('abort',abort);
           this.pairPending=null;
           this.event('dismiss',{token});
-          if(choice!=='once'&&choice!=='session')return resolve(null);
-          try{putConfig(this.home,'host',{...config(this.home,'host'),paired:true});}
-          catch{return resolve(null);}
-          this.trustDevice=choice==='session';
+          if(!['once','session','direct'].includes(choice)||this.receiver!==r||signal.aborted)return resolve(null);
+          try{
+            const saved=config(this.home,'host');
+            if(saved.key!==r.scope.key||saved.paired||r.id!==folderId(r.root))throw Error('项目或配对已变化。');
+            saved.paired=true;saved.controller=name;
+            if(choice==='direct')saved.direct=permission(saved,r.host.write,this.options.adapter);
+            putConfig(this.home,'host',saved);
+          }catch{
+            this.event('warning',{message:'无法保存配对，请检查项目目录和本机配置。'});
+            return resolve(null);
+          }
+          r.direct=choice==='direct';
+          this.trustDevice=r.direct||choice==='session';
+          if(r.direct)this.listenForReconnect(r);
           resolve(r.scope);
         };
         this.pairPending={token,finish};
@@ -113,19 +162,29 @@ export class Desktop {
       return true;
     }finally{this.inviting=false;}
   }
-  async start({folder,ip,write,rotate,share,trust}){
-    if(this.receiver||this.starting)throw Error('接收端已启动，请勿重复操作。');
+  async start({folder,ip,write,rotate,share,trust,direct=false},restore=null){
+    if(this.receiver||this.starting)throw Error('被控端已启动，请勿重复操作。');
     this.starting=true;
     let server,db,watcher;
     try{
       const root=project(folder,this.home);
+      const id=folderId(root);
+      if(restore&&(root!==restore.root||id!==restore.direct.folder))
+        throw Error('原项目文件夹已被移动或替换，未自动接收。请重新选择并配对。');
       if(!(this.options.addresses||addresses)().includes(ip))throw Error('请从列表选择当前可用的局域网地址。');
       if(share)uuid(share);
       await (this.options.login||login)(root);
       if(this.closing)throw Error('窗口已关闭');
       const prev=config(this.home,'host');
       if(prev&&!prev.scoped&&!rotate)throw Error('需要升级旧版配对。');
-      const key=!rotate&&prev?.scoped&&prev.root===root?prev.key:newKey();
+      if(folderId(root)!==id)throw Error('项目文件夹已改变，请重新选择。');
+      if(restore&&(!authorized(prev)||prev.key!==restore.key||prev.direct.binding!==restore.direct.binding))
+        throw Error('直连授权发生变化，已停止恢复。');
+      const same=!rotate&&prev?.scoped&&prev.root===root&&(!prev.folder||prev.folder===id);
+      const key=same?prev.key:newKey();
+      const paired=!!same&&prev.paired===true;
+      if(direct&&!paired)throw Error('当前项目还没有配对，请先开始接收并完成首次配对。');
+      const automatic=!!restore||direct===true;
       const scope={ip,port:this.options.port??47661,key};
       const grants=this.grants;
       grants.clear();
@@ -134,7 +193,11 @@ export class Desktop {
         (text,done=false)=>this.event('zipActivity',{text,done}));
       server=await serve(scope,cmd=>{
         if(this.receiver?.server!==server)throw Error('本机已停止接收。');
-        if(cmd.op==='info')return {...host.handle(cmd),projectZip:1,busy:!!this.active};
+        let unchanged=false;
+        try{unchanged=folderId(root)===id;}catch{}
+        if(!unchanged)throw Error('被控端项目目录已变化，请检查原项目。');
+        if(cmd.op==='info')return {...host.handle(cmd),projectZip:1,busy:!!this.active,
+          direct:this.receiver.direct,trusted:!!this.trustDevice};
         if((cmd.op==='ask'||cmd.op==='zipStart')&&(this.pairPending||archive.active))
           throw Error('请先处理配对或项目传输请求。');
         if(cmd.op==='zipStart'&&host.active)throw Error('请等当前任务完成再下载项目。');
@@ -154,9 +217,19 @@ export class Desktop {
         host.exportNative(share,await watcher.visibleHistory(root,share));
       }
       if(this.closing)throw Error('窗口已关闭');
-      putConfig(this.home,'host',{key,ip,root,desktop:true,scoped:true,paired:key===prev?.key&&!!prev?.paired});
-      this.trustDevice=trust===true&&key===prev?.key&&prev?.paired===true;
-      const state=this.receiver={scope,root,server,host,db,watcher,archive};
+      if(folderId(root)!==id)throw Error('项目文件夹已改变，接收未启动。');
+      const saved={key,ip,root,folder:id,desktop:true,scoped:true,paired};
+      if(paired)saved.controller=prev.controller;
+      if(restore){
+        const latest=config(this.home,'host');
+        if(!authorized(latest)||latest.key!==key||latest.direct.binding!==restore.direct.binding)
+          throw Error('直连授权已撤回。');
+        saved.direct=restore.direct;
+      }else if(automatic)saved.direct=permission(saved,host.write,this.options.adapter);
+      putConfig(this.home,'host',saved);
+      this.trustDevice=automatic||(trust===true&&paired);
+      const state=this.receiver={scope,root,id,server,host,db,watcher,archive,direct:automatic};
+      if(automatic)this.listenForReconnect(state);
       if(watcher){
         let reading=false;
         state.interval=setInterval(async()=>{
@@ -183,7 +256,7 @@ export class Desktop {
     this.receiver=null;
     this.offer?.close();
     this.trustDevice=false;
-    clearInterval(r.interval);
+    clearInterval(r.interval);r.discovery?.close();
     r.server.close();r.server.disconnect();
     this.grants.clear();
     await r.archive.close();
@@ -242,6 +315,17 @@ export class Desktop {
         return messages.join(' ');
       }
       case 'state':return this.state();
+      case 'resume':return this.resume();
+      case 'network':{
+        if(this.receiver){
+          const r=this.receiver;
+          if(!r.direct||this.active)return null;
+          if((this.options.addresses||addresses)().includes(r.scope.ip))return null;
+          await this.stop();
+        }
+        return this.resume();
+      }
+      case 'enableDirect':return this.setDirect(true);
       case 'start':return this.start(p);
       case 'stop':await this.stop();return this.state();
       case 'invite':return this.invite();
@@ -257,7 +341,7 @@ export class Desktop {
         if(this.receiver?.archive.active)await this.receiver.archive.close();
         else this.active?.controller.abort();
         return true;
-      case 'revoke':this.grants.clear();this.trustDevice=false;return true;
+      case 'revoke':return this.setDirect(false);
       case 'pair':{
         const peer=parsePair(p.code);
         if(this.receiver?.scope.key===peer.key)throw Error('这是本机的配对码，请使用另一台电脑的配对码。');

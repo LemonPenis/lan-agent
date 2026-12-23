@@ -73,7 +73,7 @@ namespace Lan {
     });
     Action("CancelRemote",async()=>{
       await api.Call("cancelRemote",new{id=current,archive});
-      Note("已向执行端请求停止。");await Refresh(true);
+      Note("已向被控端请求停止。");await Refresh(true);
     });
     Action("Send",Send);
     Action("Pause",async()=>{await api.Call("cancelDownloads");});
@@ -85,13 +85,19 @@ namespace Lan {
     };
     poll.Tick+=async(s,e)=>{
       if(closing||refreshing||sending||preparing||updating||downloading)return;
+      await RestoreDirect(false);
+      if(closing||updating||refreshing)return;
       if(!locked&&++ticks%4!=0)return;
+      if((page=="Pair"||page=="Chat"&&Outgoing)&&!locked)await ProbePeer();
+      if(closing||updating||refreshing||sending||downloading)return;
       if(page=="Chat"&&!locked){
         try{
           var state=await api.Call("state");
-          if((string)state.peer!=(paired?Label("Peer").Text:"")){
+          if((string)state.peerId!=peerId){
             Apply(state);ClearChat();Get<ComboBox>("Kind").SelectedIndex=paired?0:1;
             Note(paired?"已切换到新配对的设备。":"配对已解除。");
+          }else if(paired&&(string)state.peer!=Label("Peer").Text){
+            Label("Peer").Text=state.peer;
           }
         }catch(Exception error){Note(error.Message,true);}
       }
@@ -135,9 +141,9 @@ namespace Lan {
     var intro=new StackPanel{Margin=new Thickness(0,43,0,24),HorizontalAlignment=HorizontalAlignment.Center};
     var icon=Text("\uE8BD",24,"#087568");icon.FontFamily=new FontFamily("Segoe MDL2 Assets");icon.HorizontalAlignment=HorizontalAlignment.Center;
     intro.Children.Add(new Border{Child=icon,CornerRadius=new CornerRadius(16),Padding=new Thickness(16),Background=ColorOf("#E4F4EF"),HorizontalAlignment=HorizontalAlignment.Center});
-    var header=Text(!Outgoing?"本机接收的任务":paired?"与对端 Codex 对话":"连接一台电脑",21,"#173B41");
+    var header=Text(!Outgoing?"本机接收的任务":paired?"与被控端 Codex 对话":"连接一台电脑",21,"#173B41");
     header.FontWeight=FontWeights.SemiBold;header.Margin=new Thickness(0,15,0,8);header.TextAlignment=TextAlignment.Center;intro.Children.Add(header);
-    var lead=Text(!Outgoing?"选择左侧会话查看执行记录。":paired?"直接输入问题，或拖入图片、视频。仅对端调用模型。":"请先完成配对，也可以从左侧查看历史记录。",13,"#657D8A");
+    var lead=Text(!Outgoing?"选择左侧会话查看执行记录。":paired?"直接输入问题，或拖入图片、视频。仅被控端调用模型。":"请先完成配对，也可以从左侧查看历史记录。",13,"#657D8A");
     lead.TextAlignment=TextAlignment.Center;intro.Children.Add(lead);view.Children.Add(intro);
     UpdateComposer();
   }
@@ -165,7 +171,7 @@ namespace Lan {
     if(refreshing)return;
     refreshing=true;
     try{
-      if(online)try{await api.Call("sync",new{id=focus});Label("PeerBadge").Text="●  对方在线";if(showResult)Note("本机副本已更新。");}catch(Exception e){Label("PeerBadge").Text="●  暂时离线";Note("当前显示离线记录。"+e.Message,true);if(page!="Chat")return;online=false;}
+      if(online)try{await api.Call("sync",new{id=focus});if(Label("PeerBadge").Text!="●  被控端可直连")Label("PeerBadge").Text="●  被控端在线";if(showResult)Note("本机副本已更新。");}catch(Exception e){PeerOffline();Note("当前显示离线记录。"+e.Message,true);if(page!="Chat")return;online=false;}
       if(page!="Chat")return;
       string kind=Kind;
       var rows=(object[])await api.Call("list",new{kind});
@@ -238,12 +244,12 @@ namespace Lan {
           Background=Brushes.Transparent,BorderThickness=new Thickness(0),MinHeight=0,Padding=new Thickness(0),IsTabStop=false};
         bubble.Children.Add(question);
         box.Children.Add(new Border{CornerRadius=new CornerRadius(16,16,4,16),Background=ColorOf("#E4F3EE"),Padding=new Thickness(14,10,14,10),Child=bubble,HorizontalAlignment=HorizontalAlignment.Right});
-        var time=Text((Outgoing?"我":"对端")+"  ·  "+stamp,11,"#78909B");time.Margin=new Thickness(0,4,2,0);time.HorizontalAlignment=HorizontalAlignment.Right;box.Children.Add(time);
+        var time=Text((Outgoing?"我":"操控端")+"  ·  "+stamp,11,"#78909B");time.Margin=new Thickness(0,4,2,0);time.HorizontalAlignment=HorizontalAlignment.Right;box.Children.Add(time);
       }else if(agent){
         var copy=CopyAction(content,false);DockPanel.SetDock(copy,Dock.Right);header.Children.Add(copy);
         var symbol=Text("\uE950",14,"#FFFFFF");symbol.FontFamily=new FontFamily("Segoe MDL2 Assets");symbol.VerticalAlignment=VerticalAlignment.Center;symbol.HorizontalAlignment=HorizontalAlignment.Center;
         header.Children.Add(new Border{Width=25,Height=25,Background=ColorOf("#087568"),CornerRadius=new CornerRadius(8),Child=symbol,Margin=new Thickness(0,0,8,0)});
-        var who=Text(Outgoing?"对端 Codex":"本机 Codex",14,"#143847");who.VerticalAlignment=VerticalAlignment.Center;who.FontWeight=FontWeights.SemiBold;header.Children.Add(who);
+        var who=Text(Outgoing?"被控端 Codex":"本机 Codex",14,"#143847");who.VerticalAlignment=VerticalAlignment.Center;who.FontWeight=FontWeights.SemiBold;header.Children.Add(who);
         var at=Text(stamp,11,"#79909D");at.VerticalAlignment=VerticalAlignment.Center;at.Margin=new Thickness(10,0,0,0);header.Children.Add(at);
         box.Children.Add(header);
         if(content.Length!=0)box.Children.Add(Markdown(content));
@@ -261,7 +267,7 @@ namespace Lan {
       panel.Children.Add(box);
     }
     if(locked){
-      var wait=Text(status=="running"?"●  Codex 正在回复…":status=="uploading"?"●  正在接收原件…":"●  等待接收端确认…",13,"#087568");
+      var wait=Text(status=="running"?"●  Codex 正在回复…":status=="uploading"?"●  正在接收原件…":"●  等待被控端确认…",13,"#087568");
       wait.Margin=new Thickness(0,4,0,10);panel.Children.Add(wait);
       liveReply=new StackPanel();panel.Children.Add(liveReply);
       if(!String.IsNullOrEmpty(partialText))liveReply.Children.Add(Markdown(partialText));
@@ -271,11 +277,11 @@ namespace Lan {
   async Task DownloadProject(){
     if(archived||!paired||!Outgoing)throw new Exception("请切换到当前连接的新会话。");
     if(downloading||sending||preparing||locked)throw new Exception("请等待当前任务或传输完成。");
-    var save=new Microsoft.Win32.SaveFileDialog{Title="保存对端共享项目",FileName="远程项目-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip",Filter="ZIP 压缩包|*.zip",DefaultExt=".zip",OverwritePrompt=false};
+    var save=new Microsoft.Win32.SaveFileDialog{Title="保存被控端共享项目",FileName="远程项目-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip",Filter="ZIP 压缩包|*.zip",DefaultExt=".zip",OverwritePrompt=false};
     if(save.ShowDialog(win)!=true)return;
     if(File.Exists(save.FileName))throw new Exception("该文件已存在，请选择新名称。");
     downloading=true;Show("Transfer",true);Show("Reveal",false);Btn("Pause").Content="取消";
-    Label("FileProgress").Text="正在请求对端批准…";Get<ProgressBar>("Bar").IsIndeterminate=true;
+    Label("FileProgress").Text="正在请求被控端批准…";Get<ProgressBar>("Bar").IsIndeterminate=true;
     Note("等待对方确认下载整个共享项目。");
     try{
       var result=await api.Call("projectZip",new{target=save.FileName});

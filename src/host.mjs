@@ -11,7 +11,7 @@ export class Host {
     for(const {id,status} of db.list()) if(running.includes(status)){
       const chat=db.read(id);
       chat.status='interrupted';
-      chat.messages.push({role:'error',text:'接收端上次运行中断，未自动重发。',at:new Date().toISOString()});
+      chat.messages.push({role:'error',text:'被控端上次运行中断，未自动重发。',at:new Date().toISOString()});
       db.commit(chat);
     }
   }
@@ -74,8 +74,8 @@ export class Host {
       return {id,status:chat.status,replayed:true};
     }
     const media=validateMedia(raw,originals);
-    if(originals&&!this.write)throw Error('接收端为只读。请取消原件传输，仅发送分析画面。');
-    if(this.active) throw Error('执行端忙，请稍后再发，已发送的任务可继续同步。');
+    if(originals&&!this.write)throw Error('被控端为只读。请取消原件传输，仅发送分析画面。');
+    if(this.active) throw Error('被控端忙，请稍后再发，已发送的任务可继续同步。');
     if(create && chat) throw Error('会话编号已被使用');
     if(!create&&!chat) throw Error('续聊未找到原会话，未新建');
     if(!chat) chat={id,rev:0,title:prompt.trim().slice(0,64),messages:[]};
@@ -109,7 +109,7 @@ export class Host {
       const label=originals?'将原件写入项目 LAN-Input，并发送分析画面':'仅发送分析画面，不保存原件';
       if(!await this.approve({id:chat.id,prompt:details?label+'\n'+details+'\n\n'+prompt:prompt,signal})){
         chat.status=signal.aborted?'stopped':'declined';
-        emit('system',signal.aborted?'已停止':'执行端未同意本轮任务。');
+        emit('system',signal.aborted?'已停止':'被控端未同意本轮任务。');
         return;
       }
       signal.throwIfAborted();
@@ -129,12 +129,12 @@ export class Host {
         .map(m=>m.media?.length?{...m,text:m.text+'\n之前的附件（本轮不包含原画面） '+m.media.map(x=>x.name).join('、')}:m);
       await this.execute({root:this.root,write:this.write,threadId:chat.threadId,history,prompt,inputs:mediaInputs(media,paths),emit,signal});
       if(!signal.aborted&&!chat.messages.slice(index).some(m=>m.role==='agent'))
-        throw Error('执行端没有返回最终回复');
+        throw Error('被控端没有返回最终回复');
       chat.status=signal.aborted?'stopped':'completed';
     } catch(e) {
       chat.status=signal.aborted?'stopped':'failed';
       this.log('任务中止 '+e.message);
-      emit('error',signal.aborted?'本轮已停止':e.message?.startsWith('接收端无法启用')?e.message:'本轮执行失败，请查看执行端接收窗口。');
+      emit('error',signal.aborted?'本轮已停止':e.message?.startsWith('被控端无法启用')?e.message:'本轮执行失败，请查看被控端接收窗口。');
     } finally { this.db.commit(chat); this.log(chat.id+' '+chat.status); }
   }
   async shutdown(){

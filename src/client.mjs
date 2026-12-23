@@ -1,7 +1,8 @@
 import { randomUUID,createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Store, config, uuid } from './store.mjs';
+import { Store, config, uuid, putConfig } from './store.mjs';
+import {locate} from './direct.mjs';
 import { request } from './net.mjs';
 import {validateMedia,sendOriginals} from './media.mjs';
 import { download } from './files.mjs';
@@ -13,7 +14,23 @@ export class Client {
   constructor(home,peer=config(home,'peer')){
     if(!peer) throw Error('请先在 LAN Agent 的“连接电脑”页面配对。');
     this.db=new Store(peerFolder(home,'mirror',peer.key));
-    this.request=cmd=>request(peer,cmd);
+    this.request=async cmd=>{
+      // Retry only read operations which never reached a TLS peer. In particular
+      // never retry a task, an upload or an approval after a transport error.
+      if(!['info','list','sync'].includes(cmd.op))return request(peer,cmd);
+      try{return await request(peer,cmd,2800);}
+      catch(error){
+        if(!error.beforeConnect)throw error;
+        const found=await locate(peer);
+        if(!found)throw error;
+        const info=await request(found,{op:'info'},2800);
+        const current=config(home,'peer');
+        if(current?.key!==peer.key||info.direct!==true)throw error;
+        if(current.ip===peer.ip&&current.port===peer.port)putConfig(home,'peer',{...current,ip:found.ip});
+        peer=found;
+        return cmd.op==='info'?info:request(peer,cmd);
+      }
+    };
   }
   close(){this.db.close();}
   async sync(id) {
@@ -49,13 +66,13 @@ export class Client {
       }
       case 'remote_ask':{
         const info=await this.request({op:'info'});
-        if(info.protocol!==1||info.scope!=='project-files-v1')throw Error('对端未提供项目文件隔离。请将接收端升级到 0.4.0 或更高版本，消息未发送。');
+        if(info.protocol!==1||info.scope!=='project-files-v1')throw Error('被控端未提供项目文件隔离。请将被控端升级到 0.4.0 或更高版本，消息未发送。');
         if(info.model!=='gpt-6.3-astra'||info.effort!=='xhigh')
-          throw Error('接收端未确认 GPT-6.3 Astra · 极高。请更新到 0.4.0 并启动新版接收窗口。');
+          throw Error('被控端未确认 GPT-6.3 Astra · 极高。请更新到 0.4.0 并启动新版接收窗口。');
         const originals=args.originals??false;
         const media=validateMedia(args.media,originals);
-        if(media.length&&info.media!==1)throw Error('对端不支持媒体，请在两端使用 0.4.0 或更新版本。');
-        if(originals&&info.mode!=='workspace-write')throw Error('对端是只读模式。取消“同时发送原件”后可直接分析画面。');
+        if(media.length&&info.media!==1)throw Error('被控端不支持媒体，请在两端使用 0.4.0 或更新版本。');
+        if(originals&&info.mode!=='workspace-write')throw Error('被控端是只读模式。取消“同时发送原件”后可直接分析画面。');
         const requestId=uuid(args.requestId??randomUUID());
         const id=uuid(args.id??requestId);
         try {
