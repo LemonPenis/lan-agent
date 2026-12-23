@@ -11,26 +11,14 @@ namespace Lan {
 
   void SetupDirect(){
     Action("PairDirect",()=>Decide("direct"));
-    Action("AutoLink",async()=>{
-      if(settingLink||reconnecting||active||approval!=""||busy>1)throw new Exception("请等待当前操作完成。");
-      if(direct){
-        Apply(await api.Call("revoke"));
-        paused=false;
-        Label("Activity").Text=receiving?"直连已关闭，新任务需确认。":"已关闭自动接收。";
-        Note("直连已关闭，已保留配对。");
-        return;
-      }
-      string mode=IsChecked("Writable")?"可读写项目并接收原件":"只读";
-      if(!Confirm("为"+controller+"开启在线直连？\n\n"+Field("Folder").Text+"\n权限为"+mode+"。\n\n以后每次打开本窗口，这台电脑即可直接使用本机 Codex 额度，无需逐次确认。整个项目的 ZIP 仍需单独批准。"))return;
-      if(!receiving)await Start(false,true);
-      else Apply(await api.Call("enableDirect"));
-      if(direct){paused=false;Note("在线直连已开启，下次打开窗口会自动恢复。");}
-    });
+    SetupDevices();
   }
   void ApplyConnection(dynamic state){
     bool known=(bool)state.hasController;
     direct=(bool)state.direct;
-    controller=String.IsNullOrEmpty((string)state.controller)?"已配对电脑":(string)state.controller;
+    var all=(object[])state.controllers;
+    controller=all.Length+" 台操控端";
+    ApplyLocal(state);ApplyPeer(state);
     peerId=(string)state.peerId;
     if(receiving||direct){
       Field("Folder").Text=state.root;
@@ -40,7 +28,7 @@ namespace Lan {
     string mode=(bool)state.write?"项目可写":"只读";
     Enable("Setup",!receiving&&!direct);
     Show("Legacy",legacy&&!receiving);
-    Show("TrustSaved",known&&!receiving&&!direct);
+    Show("TrustSaved",all.Length==1&&!receiving&&!direct);
     Label("HostStatus").Text=receiving?(direct?"直连中 · ":"接收中 · ")+mode:direct?(paused?"已暂停":"待恢复"):"未启动";
     Label("HostStatus").Foreground=ColorOf(receiving?"#087568":"#476174");
     Label("HostHelp").Text=receiving?"本机 "+state.ip+(direct?"  ·  最小化后可继续直连。":"  ·  最小化后仍可接收。"):
@@ -49,31 +37,33 @@ namespace Lan {
     Btn("Start").ToolTip=direct?"暂停到下次打开窗口。长期停用请点“关闭直连”。":"开始前检查本机 Codex 登录";
     Label("HostBadge").Text=receiving?(direct?"●  直连已开启":"●  正在接收"):direct?(paused?"●  直连已暂停":"●  等待直连"):"●  接收已关闭";
     Label("HostBadge").Foreground=ColorOf(receiving?"#087568":"#637889");
-    Label("LinkTitle").Text=known?"在线直连":"首次配对";
-    Label("CodeHint").Text=direct?"只允许下方电脑直接使用本项目。关闭直连后，后续任务恢复逐次确认。":
-      known?"首次开启后，每次打开窗口都自动接收这台电脑的会话，无需邀请和逐次确认。":
-      receiving?"在操控端查找本机并请求连接，核对校验字样后选择“配对并开启直连”。":"开始接收时自动开放两分钟配对。完成一次配对后即可开启直连。";
-    Show("AutoLink",known);Btn("AutoLink").Content=direct?"关闭直连":"开启直连";
-    Show("Copy",!known);Enable("Copy",receiving);
+    Label("LinkTitle").Text=known?"操控端  ·  "+all.Length+" 台":"首次配对";
+    Label("CodeHint").Text=known?"可分别授权或移除。每台电脑的会话独立，项目文件共享，整包下载需单独批准。":
+      receiving?"在操控端查找本机并请求连接，核对校验字样后选择“配对并开启直连”。":"开始接收后自动开放两分钟配对。";
+    Show("Copy",known||receiving);
+    Enable("Copy",!settingLink&&!reconnecting);
+    invite=(bool)state.discovering;
+    Btn("Copy").Content=invite?"停止邀请":known?"＋ 添加操控端":"允许配对";
+    Show("Masked",invite);Label("Masked").Text="等待操控端查找本机  ·  2 分钟";
     Show("Rotate",known&&receiving);
-    Show("Revoke",!direct&&receiving&&(bool)state.trusted);
-    Show("PairedCard",paired);Show("PeerBadge",paired||!known);
-    Label("Masked").Text=known?controller:invite?"等待附近电脑 · 2 分钟":receiving?"等待配对":"尚未启用";
+    Show("Revoke",receiving&&(bool)state.temporary);
+    Show("PeerBadge",paired||!known);
+    RenderDevices(all);
     if(!receiving&&known&&!direct)Label("Activity").Text="已配对，可开启在线直连。";
     if(!receiving&&direct&&paused)Label("Activity").Text="已暂停，可随时恢复。";
-    else if(direct&&!active)Label("Activity").Text=receiving?"免逐次确认，项目 ZIP 需单独批准。":"等待恢复已授权的项目。";
+    else if(direct&&!active)Label("Activity").Text=receiving?"按设备授权，项目 ZIP 需单独批准。":"等待恢复已授权的项目。";
   }
   async Task RestoreAfterPause(){
-    reconnecting=true;Enable("AutoLink",false);
+    reconnecting=true;Enable("Copy",false);
     try{Apply(await api.Call("resume"),true);Note("已恢复直连。");}
     catch{paused=true;throw;}
-    finally{reconnecting=false;Enable("AutoLink",true);}
+    finally{reconnecting=false;Enable("Copy",true);}
   }
   async Task RestoreDirect(bool startup){
     if(!direct||paused||reconnecting||settingLink||closing||updating||active||approval!=""||(!startup&&busy>0))return;
     if(!startup&&DateTime.UtcNow<nextRestore)return;
     reconnecting=true;
-    if(!receiving){Enable("Start",false);Enable("AutoLink",false);Label("Activity").Text="正在恢复直连…";}
+    if(!receiving){Enable("Start",false);Enable("Copy",false);Label("Activity").Text="正在恢复直连…";}
     nextRestore=DateTime.UtcNow.AddSeconds(10);
     string failure=null;
     try{
@@ -87,7 +77,7 @@ namespace Lan {
       failure=ex.Message;
     }finally{
       reconnecting=false;
-      if(!closing){Enable("Start",true);Enable("AutoLink",true);}
+      if(!closing){Enable("Start",true);Enable("Copy",true);}
     }
     if(failure!=null&&!closing){
       try{Apply(await api.Call("state"),true);}catch{}
@@ -110,13 +100,14 @@ namespace Lan {
     }finally{checking=false;}
   }
   void PeerOffline(){
-    Label("PeerInfo").Text="暂时离线，窗口会自动重试。已配对的电脑无需再次查找。";
+    Label("PeerInfo").Text="已保存配对，任务端口暂时不可达。请检查被控端是否正在接收，地址有变化时可点“修复地址”。";
     Label("PeerBadge").Text="●  等待被控端上线";
     Label("PeerBadge").Foreground=ColorOf("#637889");
   }
   void DisplayPeer(dynamic info){
     var values=(IDictionary<string,object>)info;
     bool automatic=values.ContainsKey("direct")&&(bool)values["direct"];
+    if(values.ContainsKey("deviceName"))Label("Peer").Text=(string)values["deviceName"];
     Label("PeerInfo").Text=(automatic?"在线直连":"在线")+"  ·  "+((string)info.mode=="read-only"?"只读":"项目可写")+((bool)info.busy?"  ·  任务进行中":"  ·  空闲");
     Label("PeerBadge").Text=automatic?"●  被控端可直连":"●  被控端在线";
     Label("PeerBadge").Foreground=ColorOf("#087568");

@@ -52,7 +52,7 @@ function mac(key,role,data){
 function valid(tag,expected){
   return typeof tag==='string'&&/^[A-Za-z0-9_-]{43}$/.test(tag)&&timingSafeEqual(Buffer.from(tag),Buffer.from(expected));
 }
-export function responder({ip,port,key},onError){
+export function responder({ip,port,key},onError,keys=()=>[key]){
   const socket=dgram.createSocket('udp4');
   const nic=adapters().find(x=>x.address===ip);
   const close=()=>{try{socket.close();}catch{}};
@@ -61,8 +61,10 @@ export function responder({ip,port,key},onError){
     if(data.length>160||!localIP(source.address))return;
     if(nic&&subnet(source.address,nic.netmask)!==subnet(ip,nic.netmask))return;
     const [type,nonce,tag]=data.toString('ascii').split(' ');
-    if(type!=='LAQ1'||!/^[a-f0-9]{32}$/.test(nonce)||!valid(tag,mac(key,'find',nonce)))return;
-    const proof=mac(key,'answer',nonce+'/'+ip+'/'+port);
+    if(type!=='LAQ1'||!/^[a-f0-9]{32}$/.test(nonce))return;
+    const credential=keys().find(k=>valid(tag,mac(k,'find',nonce)));
+    if(!credential)return;
+    const proof=mac(credential,'answer',nonce+'/'+ip+'/'+port);
     socket.send('LAR1 '+ip+' '+proof,source.port,source.address);
   });
   socket.bind(port,ip.startsWith('127.')?ip:'0.0.0.0');

@@ -46,15 +46,22 @@ function readOne(socket, callback) {
     catch { socket.destroy(Error('无法解析消息')); }
   });
 }
-export function serve({ip,port,key}, handle) {
+export function serve({ip,port,key}, handle, lookup=null) {
   if(!localIP(ip)) throw Error('只允许绑定一个指定的内网地址。');
-  const sockets=new Set();
+  const sockets=new Set(),authenticated=new WeakMap();
   const server=tls.createServer({...tlsProfile, dhparam:'auto', handshakeTimeout:5000,
-    pskCallback:(_,id)=>id==='lan-agent-1'?Buffer.from(key,'base64url'):null}, socket=>{
+    pskCallback:(socket,id)=>{
+      const credential=lookup?lookup(id):id==='lan-agent-1'?key:null;
+      if(!credential)return null;
+      authenticated.set(socket,{id,credential});
+      return Buffer.from(credential,'base64url');
+    }}, socket=>{
     socket.on('error',()=>{});
     readOne(socket,async request=>{
       try {
-        const result=await handle(request);
+        const auth=authenticated.get(socket);
+        if(!auth||(lookup&&lookup(auth.id)!==auth.credential))throw Error('此设备的授权已失效。');
+        const result=await handle(request,auth.id,socket.remoteAddress);
         socket.end(frame({ok:true, result}));
       } catch (e) {
         socket.end(frame({ok:false,error:String(e.message).slice(0,400)}));
@@ -80,7 +87,7 @@ export function request(peer, command, connectTimeout=16000) {
     const socket=tls.connect({...tlsProfile,host:ip,port,
       // DHE-PSK verifies the peer's key during handshake, without certificates.
       checkServerIdentity:()=>undefined,
-      pskCallback:()=>({identity:'lan-agent-1',psk:Buffer.from(key,'base64url')})
+      pskCallback:()=>({identity:peer.identity||'lan-agent-1',psk:Buffer.from(key,'base64url')})
     },()=>{connected=true;clearTimeout(handshake);socket.write(data);});
     const handshake=setTimeout(()=>socket.destroy(Error('连接超时')),connectTimeout);
     const failed=message=>reject(Object.assign(Error(message),{beforeConnect:!connected}));

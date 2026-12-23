@@ -67,8 +67,9 @@
        <Path Stroke="White" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"
         Data="M 4,12 L 1,12 1,1 15,1 15,5 M 9,8 L 22,8 22,19 9,19 Z M 1,17 L 5,17 5,8 9,8"/>
       </Border>
-      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.6.0"/></StackPanel>
+      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.7.0"/></StackPanel>
      </StackPanel>
+     <RadioButton Name="NavGuide" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="快速开始"/>
      <RadioButton Name="NavHost" Style="{StaticResource Nav}" Tag="&#xE896;" Content="接收任务" IsChecked="True"/>
      <RadioButton Name="NavPair" Style="{StaticResource Nav}" Tag="&#xE968;" Content="连接电脑"/>
      <RadioButton Name="NavChat" Style="{StaticResource Nav}" Tag="&#xE8BD;" Content="会话与文件"/>
@@ -76,7 +77,7 @@
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom" Margin="10,0">
      <Button Name="Update" Margin="0,0,0,16" Padding="7,8" ToolTip="检查 GitHub 上的新版，验证并自动更新当前窗口"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE895;" VerticalAlignment="Center" Foreground="#087568" Margin="0,0,8,0"/><TextBlock Name="UpdateLabel" Text="一键更新" Foreground="#087568" FontWeight="SemiBold"/></StackPanel></Button>
-     <TextBlock Name="Machine" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,10"/>
+     <DockPanel Margin="0,0,0,8"><Button DockPanel.Dock="Right" Name="EditName" Padding="5" MinHeight="24" FontFamily="Segoe MDL2 Assets" ToolTip="修改本机名称" Content="&#xE70F;"/><TextBlock Name="Machine" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,5,0"/></DockPanel>
      <TextBlock Name="HostBadge" Style="{StaticResource Small}" Text="●  接收已关闭"/>
      <TextBlock Name="PeerBadge" Style="{StaticResource Small}" Text="●  尚未配对"/>
     </StackPanel>
@@ -89,6 +90,60 @@
     <TextBlock Name="Note" Style="{StaticResource Small}" MaxHeight="66" TextTrimming="CharacterEllipsis" Margin="0,6,0,0" Text="正在启动…"/>
    </StackPanel>
    <Grid>
+    <ScrollViewer Name="GuidePage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+     <StackPanel Margin="0,0,6,0">
+      <TextBlock Style="{StaticResource H1}" Text="快速开始"/>
+      <TextBlock Style="{StaticResource Subtitle}" Text="两台电脑解压后分别打开 LAN Agent，连接同一局域网。直接用窗口聊天无需安装插件。"/>
+      <Border Style="{StaticResource Card}">
+       <StackPanel>
+        <DockPanel>
+         <TextBlock DockPanel.Dock="Right" Name="LocalNetwork" Style="{StaticResource Small}" VerticalAlignment="Center"/>
+         <TextBlock Style="{StaticResource H2}" Text="这台电脑叫什么？"/>
+        </DockPanel>
+        <TextBlock Style="{StaticResource Small}" Margin="0,5,0,12" Text="其他电脑会看到这个名字。只更改 LAN Agent 中的显示名称。"/>
+        <DockPanel>
+         <Button Name="SaveName" Content="保存名称" DockPanel.Dock="Right" Margin="10,0,0,0"/>
+         <TextBox Name="Alias" MaxLength="32" ToolTip="例如  ·  书房笔记本、剪辑工作站"/>
+        </DockPanel>
+       </StackPanel>
+      </Border>
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Border Style="{StaticResource Card}" Padding="20">
+        <DockPanel>
+         <Button Name="GuideHost" DockPanel.Dock="Bottom" Style="{StaticResource Primary}" Content="设置接收任务" Margin="0,18,0,0"/>
+         <StackPanel>
+          <TextBlock Foreground="#087568" FontWeight="SemiBold" Text="01    被控端  ·  在这里执行"/>
+          <TextBlock FontSize="20" FontWeight="Bold" Margin="0,7,0,6" Text="用本机 Codex 执行任务"/>
+          <TextBlock Style="{StaticResource Small}" Text="先登录本机 Codex。选择专用的项目文件夹，点“开始接收”。首次配对会开放两分钟。"/>
+          <TextBlock Style="{StaticResource Small}" Margin="0,9,0,0" Text="核对校验字样后选择“配对并开启直连”。日后打开窗口就能接收任务。"/>
+         </StackPanel>
+        </DockPanel>
+       </Border>
+       <Border Grid.Column="2" Style="{StaticResource Card}" Padding="20">
+        <DockPanel>
+         <Button Name="GuidePair" DockPanel.Dock="Bottom" Style="{StaticResource Primary}" Content="连接被控端" Margin="0,18,0,0"/>
+         <StackPanel>
+          <TextBlock Foreground="#087568" FontWeight="SemiBold" Text="02    操控端  ·  在这里发起"/>
+          <TextBlock FontSize="20" FontWeight="Bold" Margin="0,7,0,6" Text="向另一台电脑发消息"/>
+          <TextBlock Style="{StaticResource Small}" Text="点“查找电脑”，按名称选择被控端，点“请求连接”。等被控端确认后打开远程会话。"/>
+          <TextBlock Style="{StaticResource Small}" Margin="0,9,0,0" Text="在“会话与文件”发送文字、图片和视频。本机无需 Codex 账号。"/>
+         </StackPanel>
+        </DockPanel>
+       </Border>
+      </Grid>
+      <Border Style="{StaticResource Card}" Padding="20,16">
+       <DockPanel>
+        <Button Name="GuideCheck" DockPanel.Dock="Right" VerticalAlignment="Center" Content="检测环境" Margin="16,0,0,0"/>
+        <StackPanel>
+         <TextBlock Style="{StaticResource H2}" Text="本机环境"/>
+         <TextBlock Name="GuideStatus" Style="{StaticResource Small}" Margin="0,6,0,0" Text="正在检查本机环境…"/>
+        </StackPanel>
+       </DockPanel>
+      </Border>
+      <TextBlock Style="{StaticResource Small}" Text="两台电脑可以互换角色。反向操作时，在另一台电脑开启接收并重新核对。只有要在 Codex 或 DeepSeek Harness 内发消息时，才需要在操控端安装插件。"/>
+     </StackPanel>
+    </ScrollViewer>
     <ScrollViewer Name="HostPage" VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,6,0">
      <TextBlock Style="{StaticResource H1}" Text="接收任务"/>
      <TextBlock Style="{StaticResource Subtitle}" Text="本机作为被控端。开启直连后，保持窗口运行，操控端就能直接发起会话。" Margin="0,4,0,14"/>
@@ -138,20 +193,20 @@
      </Border>
      <Border Style="{StaticResource Card}">
       <StackPanel>
-       <TextBlock Name="LinkTitle" Style="{StaticResource H2}" Text="首次配对"/>
-       <TextBlock Name="CodeHint" Style="{StaticResource Small}" Margin="0,6,0,13" Text="开始接收后，开放两分钟配对。对方选择本机，你核对校验字样后确认即可。"/>
        <DockPanel>
-        <Button DockPanel.Dock="Right" Name="Rotate" Content="重新配对" Visibility="Collapsed" Margin="9,0,0,0"/>
-        <Button DockPanel.Dock="Right" Name="AutoLink" Style="{StaticResource Primary}" Content="开启直连" Margin="9,0,0,0" Visibility="Collapsed"/>
-        <Button DockPanel.Dock="Right" Name="Copy" Content="允许配对" IsEnabled="False" Margin="9,0,0,0"/>
-        <Border Background="#F1F5F8" CornerRadius="7" Padding="14,0"><TextBlock Name="Masked" Foreground="#6D8392" VerticalAlignment="Center" Text="尚未启用"/></Border>
+        <Button Name="Copy" DockPanel.Dock="Right" Content="添加操控端" Margin="10,0,0,0" IsEnabled="False" Padding="11,6"/>
+        <Button Name="Rotate" DockPanel.Dock="Right" Content="全部重新配对" Visibility="Collapsed" Padding="11,6"/>
+        <TextBlock Name="LinkTitle" Style="{StaticResource H2}" Text="已授权的操控端" VerticalAlignment="Center"/>
        </DockPanel>
+       <TextBlock Name="CodeHint" Style="{StaticResource Small}" Margin="0,6,0,2" Text="开始接收后，首次配对会自动开放两分钟。"/>
+       <TextBlock Name="Masked" Style="{StaticResource Small}" Foreground="#087568" FontWeight="SemiBold" Margin="0,4,0,0" Visibility="Collapsed"/>
+       <StackPanel Name="Controllers" Margin="0,6,0,0"/>
       </StackPanel>
      </Border>
      <Border Style="{StaticResource Card}" Padding="21,10" Margin="0">
       <DockPanel>
        <Button Name="CancelLocal" DockPanel.Dock="Right" Content="停止任务" Visibility="Collapsed" Margin="9,0,0,0"/>
-       <Button Name="Revoke" DockPanel.Dock="Right" Content="恢复逐次确认" Visibility="Collapsed" Margin="9,0,0,0"/>
+       <Button Name="Revoke" DockPanel.Dock="Right" Content="取消临时信任" Visibility="Collapsed" Margin="9,0,0,0"/>
        <DockPanel><TextBlock Text="接收动态" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,14,0"/><TextBlock Name="Activity" Style="{StaticResource Small}" VerticalAlignment="Center" Text="收到新任务时，会弹出确认窗口。"/></DockPanel>
       </DockPanel>
      </Border>
@@ -162,18 +217,24 @@
      <Border Name="PairedCard" Visibility="Collapsed" Style="{StaticResource Card}">
       <StackPanel>
        <TextBlock Style="{StaticResource H2}" Text="已配对的被控端"/>
-       <TextBlock Name="Peer" FontSize="20" FontWeight="SemiBold" Margin="0,17,0,6" Text="尚未连接"/>
+       <TextBlock Name="PeerAddress" Style="{StaticResource Small}" Margin="0,6,0,0"/>
+       <TextBlock Name="Peer" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,10,0,0" Text="尚未连接"/>
        <TextBlock Name="PeerInfo" Style="{StaticResource Small}" Text="配对成功后，可以直接聊天或在 Codex 中调用插件。"/>
        <WrapPanel Name="PeerActions" Margin="0,17,0,0" Visibility="Collapsed">
         <Button Name="GoChat" Style="{StaticResource Primary}" Content="打开远程会话"/>
         <Button Name="Check" Content="检查连接" Margin="9,0"/>
+        <Button Name="Repair" Content="修复地址" Margin="0,0,9,0"/>
         <Button Name="Forget" Content="解除配对" Foreground="#AC3937"/>
        </WrapPanel>
+       <StackPanel Name="RepairPane" Visibility="Collapsed" Margin="0,15,0,0">
+        <TextBlock Style="{StaticResource Small}" Text="地址变了？填入被控端“接收任务”页显示的局域网地址。验证原配对成功后才保存。"/>
+        <DockPanel Margin="0,8,0,0"><Button Name="VerifyAddress" Content="验证并保存" DockPanel.Dock="Right" Margin="9,0,0,0"/><TextBox Name="RepairIP" MaxLength="15"/></DockPanel>
+       </StackPanel>
       </StackPanel>
      </Border>
      <Border Style="{StaticResource Card}"><StackPanel>
       <TextBlock Style="{StaticResource H2}" Text="首次连接或更换电脑"/>
-      <TextBlock Style="{StaticResource Small}" Margin="0,8,0,16" Text="首次在被控端点“开始接收”，两分钟内在这里查找并请求连接。"/>
+      <TextBlock Style="{StaticResource Small}" Margin="0,8,0,16" Text="被控端点“开始接收”或“添加操控端”后，两分钟内在这里查找并请求连接。"/>
       <DockPanel>
        <Button Name="Paste" DockPanel.Dock="Right" Content="查找电脑" Margin="9,0,0,0"/>
        <ComboBox Name="Devices"/>
@@ -280,16 +341,19 @@
     </DockPanel>
     <ScrollViewer Name="PluginPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel>
      <TextBlock Style="{StaticResource H1}" Text="插件管理"/>
-     <TextBlock Style="{StaticResource Subtitle}" Text="更新本机程序，或为 Codex 和 DeepSeek Harness 配置对话工具。"/>
+     <TextBlock Style="{StaticResource Subtitle}" Text="可选功能。独立窗口可以直接发消息和接收任务。只有使用本机 AI 客户端转发时才需要安装插件。"/>
      <Border Style="{StaticResource Card}"><DockPanel>
       <Button DockPanel.Dock="Right" Name="SourceZip" VerticalAlignment="Center" Margin="12,0,0,0" Content="下载源码 ZIP"/>
       <StackPanel><TextBlock Style="{StaticResource H2}" Text="GitHub · LAN Agent"/>
       <TextBlock Style="{StaticResource Small}" Margin="0,6,0,0" Text="点左下角“一键更新”安装新版，或单独保存完整源码。"/></StackPanel>
      </DockPanel></Border>
      <Border Style="{StaticResource Card}"><StackPanel>
-      <TextBlock Style="{StaticResource H2}" Text="远程项目 · LAN Agent"/>
+      <TextBlock Style="{StaticResource H2}" Text="Codex  ·  操控端插件"/>
       <TextBlock Name="PluginState" Style="{StaticResource Small}" Margin="0,8,0,16" Text="本机插件"/>
-      <Button HorizontalAlignment="Left" Name="Install" Style="{StaticResource Primary}" Content="安装插件"/>
+      <WrapPanel><Button Name="Install" Style="{StaticResource Primary}" Content="安装插件"/>
+       <Button Name="Diagnose" Content="检测并核对注册" Margin="10,0"/>
+       <Button Name="NoPlugin" Content="直接使用窗口"/></WrapPanel>
+      <TextBlock Name="PluginHelp" Style="{StaticResource Small}" Margin="0,10,0,0" Visibility="Collapsed"/>
      </StackPanel></Border>
      <Border Style="{StaticResource Card}"><StackPanel>
       <TextBlock Style="{StaticResource H2}" Text="DeepSeek Harness"/>
@@ -313,7 +377,7 @@
      <TextBlock Name="ConfirmTitle" Style="{StaticResource H1}" Text="收到远程任务"/>
      <TextBlock Name="Scope" Style="{StaticResource Subtitle}"/>
      <TextBox Name="Prompt" MinHeight="98" MaxHeight="245" VerticalContentAlignment="Top" TextWrapping="Wrap" IsReadOnly="True" VerticalScrollBarVisibility="Auto"/>
-     <TextBlock Name="ExplainTrust" Style="{StaticResource Small}" Margin="0,12,0,18" Text="选择“信任此会话”后，这条会话的后续请求会直接执行，直到恢复逐次确认或停止接收。"/>
+     <TextBlock Name="ExplainTrust" Style="{StaticResource Small}" Margin="0,12,0,18" Text="选择“信任此会话”后，这条会话的后续请求会直接执行，直到取消临时信任或停止接收。"/>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
       <Button Name="Deny" Content="拒绝" Margin="0,0,9,0"/>
       <Button Name="Trust" Content="信任此会话" Margin="0,0,9,0"/>

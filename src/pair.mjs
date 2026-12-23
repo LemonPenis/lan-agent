@@ -1,15 +1,15 @@
 import tls from 'node:tls';
 import dgram from 'node:dgram';
-import { hostname } from 'node:os';
+import {displayName,localName} from './devices.mjs';
 import { randomUUID } from 'node:crypto';
 import { localIP,newKey,tlsProfile,parsePair,pairingCode } from './net.mjs';
-import { putConfig } from './store.mjs';
+import { putConfig,config,uuid } from './store.mjs';
 
 // Only an explicitly enabled receiver advertises. The public invitation is
 // short-lived and is NEVER a service credential. A local user must compare
 // both TLS channel fingerprints and accept the controller on the receiver.
 const beaconPort=47663,invitePort=47662;
-const label=s=>String(s||'PC').replace(/[^\p{L}\p{N}._ -]/gu,'').slice(0,48);
+const label=s=>displayName(s)||'PC';
 const fingerprint=s=>s.exportKeyingMaterial(5,'EXPORTER-LAN-Agent-Pair-v1')
   .toString('hex').toUpperCase().replace(/(.{5})/,'$1 ');
 const wrap=(v)=>JSON.stringify(v)+'\n';
@@ -40,11 +40,11 @@ export async function advertise(ip,approve,end,opts={}){
       pending=s;
       const controller=new AbortController();
       s.on('close',()=>{controller.abort();if(pending===s)pending=null;});
-      Promise.resolve(approve({name:label(req.name),ip:s.remoteAddress,match:fingerprint(s),signal:controller.signal}))
+      Promise.resolve(approve({multi:req.multi===1,name:label(req.name),ip:s.remoteAddress,match:fingerprint(s),signal:controller.signal}))
         .then(scope=>{
           if(closed||s.destroyed)return;
           if(!scope){s.end(wrap({ok:false}));return;}
-          s.end(wrap({ok:true,port:scope.port,key:scope.key}),close);
+          s.end(wrap({ok:true,port:scope.port,key:scope.key,identity:scope.identity,name:opts.name?.()}),close);
         }).catch(()=>s.destroy());
     });
   });
@@ -67,8 +67,8 @@ export async function advertise(ip,approve,end,opts={}){
       udp.once('error',reject);udp.bind(0,ip,resolve);
     });
     udp.setBroadcast(true);
-    const notice=Buffer.from(wrap({type:'lan-agent-3',name:label(hostname()),id,invite,port:listener.address().port}));
-    const announce=()=>udp.send(notice,opts.beaconPort??beaconPort,opts.address||'255.255.255.255',err=>{if(err)close();});
+    const notice=()=>Buffer.from(wrap({type:'lan-agent-3',name:label(opts.name?.()||'LAN Agent'),id,invite,port:listener.address().port}));
+    const announce=()=>udp.send(notice(),opts.beaconPort??beaconPort,opts.address||'255.255.255.255',err=>{if(err)close();});
     ready=true;
     timer=setInterval(announce,750);
     expiry=setTimeout(close,120000);
@@ -105,7 +105,7 @@ export class PairClient{
     if(!target||Date.now()>target.expires)throw Error('邀请已过期，请刷新附近设备。');
     if(this.socket)throw Error('已有配对请求正在等待确认。');
     return new Promise((resolve,reject)=>{
-      const {ip,port,invite}=target;
+      const {ip,port,invite}=target,name=localName(this.home);
       const s=this.socket=tls.connect({...tlsProfile,host:ip,port,checkServerIdentity:()=>undefined,
         pskCallback:()=>({identity:id,psk:Buffer.from(invite,'base64url')})});
       this.failed=false;
@@ -114,7 +114,7 @@ export class PairClient{
       s.once('secureConnect',()=>{
         matched=true;
         resolve({match:fingerprint(s),name:target.name,ip});
-        s.write(wrap({type:'request',name:label(hostname())}));
+        s.write(wrap({type:'request',multi:1,name}));
       });
       s.on('error',()=>{});
       s.once('close',()=>{
@@ -125,9 +125,12 @@ export class PairClient{
       message(s,res=>{
         if(!res.ok||!matched||accepted||s.destroyed)return s.destroy();
         const peer=parsePair(pairingCode({ip,port:res.port,key:res.key}));
+        if(res.identity&&res.identity!=='lan-agent-1')peer.identity=uuid(res.identity);
+        peer.name=label(res.name||target.name);
         putConfig(this.home,'peer',peer);
+        if(config(this.home,'peer')?.key!==peer.key)return s.destroy();
         accepted=true;this.socket=null;s.end();
-        this.notify('paired',{ip});
+        this.notify('paired',{ip,name:peer.name});
       });
     });
   }

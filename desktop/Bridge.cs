@@ -41,20 +41,22 @@ namespace Lan {
             using(var f=File.Create(path))using(var s=entry.Open())s.CopyTo(f);
           }
         }
-        File.WriteAllText(Path.Combine(dir,".ready"),"0.6.0");
+        File.WriteAllText(Path.Combine(dir,".ready"),"0.7.0");
       }
       return dir;
     }
     static string Node(){
-      var candidates=new List<string>{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)+@"\nodejs"};
+      var candidates=new List<string>{
+        Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"runtime","node24"),
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)+@"\nodejs"};
       candidates.AddRange((Environment.GetEnvironmentVariable("PATH")??"").Split(';'));
       foreach(string s in candidates){
         string name=s.Trim().Trim('"');
         if(!Path.IsPathRooted(name))continue;
         var p=Path.Combine(name,"node.exe");
-        if(File.Exists(p))return p;
+        if(File.Exists(p)&&FileVersionInfo.GetVersionInfo(p).FileMajorPart>=24)return p;
       }
-      throw new Exception("请先安装 Node.js 24 或更高版本，然后重新打开 LAN Agent。");
+      throw new Exception("请完整解压 Windows 便携包，保留 runtime 文件夹，或安装 Node.js 24 及以上版本，再重新打开 LAN Agent。");
     }
     public Bridge(Dispatcher dispatcher){
       ui=dispatcher;

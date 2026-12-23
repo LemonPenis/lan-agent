@@ -2,6 +2,7 @@ import { randomUUID,createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Store, config, uuid, putConfig } from './store.mjs';
+import {localName,displayName} from './devices.mjs';
 import {locate} from './direct.mjs';
 import { request } from './net.mjs';
 import {validateMedia,sendOriginals} from './media.mjs';
@@ -14,21 +15,29 @@ export class Client {
   constructor(home,peer=config(home,'peer')){
     if(!peer) throw Error('请先在 LAN Agent 的“连接电脑”页面配对。');
     this.db=new Store(peerFolder(home,'mirror',peer.key));
+    const infoCommand=()=>({op:'info',deviceName:localName(home)});
+    const remember=info=>{
+      const name=displayName(info.deviceName);
+      const current=config(home,'peer');
+      if(current?.key===peer.key&&name&&current.name!==name)putConfig(home,'peer',{...current,name});
+      return info;
+    };
     this.request=async cmd=>{
       // Retry only read operations which never reached a TLS peer. In particular
       // never retry a task, an upload or an approval after a transport error.
       if(!['info','list','sync'].includes(cmd.op))return request(peer,cmd);
-      try{return await request(peer,cmd,2800);}
+      try{return cmd.op==='info'?remember(await request(peer,infoCommand(),2800)):await request(peer,cmd,2800);}
       catch(error){
         if(!error.beforeConnect)throw error;
         const found=await locate(peer);
         if(!found)throw error;
-        const info=await request(found,{op:'info'},2800);
+        found.identity=peer.identity;
+        const info=await request(found,infoCommand(),2800);
         const current=config(home,'peer');
         if(current?.key!==peer.key||info.direct!==true)throw error;
         if(current.ip===peer.ip&&current.port===peer.port)putConfig(home,'peer',{...current,ip:found.ip});
         peer=found;
-        return cmd.op==='info'?info:request(peer,cmd);
+        return cmd.op==='info'?remember(info):request(peer,cmd);
       }
     };
   }

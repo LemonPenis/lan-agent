@@ -88,19 +88,6 @@ namespace Lan {
       await RestoreDirect(false);
       if(closing||updating||refreshing)return;
       if(!locked&&++ticks%4!=0)return;
-      if((page=="Pair"||page=="Chat"&&Outgoing)&&!locked)await ProbePeer();
-      if(closing||updating||refreshing||sending||downloading)return;
-      if(page=="Chat"&&!locked){
-        try{
-          var state=await api.Call("state");
-          if((string)state.peerId!=peerId){
-            Apply(state);ClearChat();Get<ComboBox>("Kind").SelectedIndex=paired?0:1;
-            Note(paired?"已切换到新配对的设备。":"配对已解除。");
-          }else if(paired&&(string)state.peer!=Label("Peer").Text){
-            Label("Peer").Text=state.peer;
-          }
-        }catch(Exception error){Note(error.Message,true);}
-      }
       bool auto=IsChecked("Auto")&&paired;
       bool follow=page=="Chat"&&Outgoing&&paired&&locked&&!archived&&Shown("CancelRemote");
       try{
@@ -176,7 +163,7 @@ namespace Lan {
       string kind=Kind;
       var rows=(object[])await api.Call("list",new{kind});
       if(kind!=Kind)return;
-      string next=String.Join("|",rows.Select(x=>{dynamic r=x;return (string)(r.id+r.archive+r.updated+r.status);}));
+      string next=String.Join("|",rows.Select(x=>{dynamic r=x;return (string)(r.id+r.archive+r.updated+r.status+r.source);}));
       if(signature!=next||archive==""&&current!=""){
         filling=true;
         try{
@@ -186,6 +173,11 @@ namespace Lan {
             var title=Text(((string)row.title).Replace("\n"," ").Trim(),13,"#263E52");
             title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.MaxWidth=168;title.FontWeight=FontWeights.SemiBold;
             panel.Children.Add(title);
+            if(!Outgoing&&!String.IsNullOrEmpty((string)row.source)){
+              var sender=Text((string)row.source,11,"#087568");
+              sender.MaxWidth=164;sender.TextWrapping=TextWrapping.NoWrap;sender.TextTrimming=TextTrimming.CharacterEllipsis;
+              panel.Children.Add(sender);
+            }
             var info=Text(((bool)row.current?"":"历史 · ")+Status((string)row.status)+"    "+DateTime.Parse((string)row.updated).ToLocalTime().ToString("MM/dd HH:mm"),11,"#667D8E");
             info.Margin=new Thickness(0,4,0,0);panel.Children.Add(info);
             var item=new ListBoxItem{Content=panel,Tag=row};

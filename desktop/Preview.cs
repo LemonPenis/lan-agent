@@ -41,10 +41,10 @@ namespace Lan {
      });
      Dispatcher.PushFrame(frame);
      if(failure!=null)throw failure;
-     var state=new {peer="10.23.4.51",peerId="test",direct=false,controller="",root=@"C:\Example",receiving=false,hasController=false,trusted=false,legacy=true,write=false,plugin="0.1.0",ip="",ips=new[]{"10.23.4.50"}};
+     var state=new {name="工作电脑",node="24.15.0",pairing=false,discovering=false,controllers=new object[0],peerName="视频工作站",peer="10.23.4.51",peerId="test",direct=false,controller="",root=@"C:\Example",receiving=false,temporary=false,hasController=false,trusted=false,legacy=true,write=false,plugin="0.1.0",ip="",ips=new[]{"10.23.4.50"}};
      Apply(state,true);
      Note("检测到旧版配对。请先关闭旧接收窗口，新版会保留本机历史记录。");
-     Label("Machine").Text="WORKSTATION";
+     if(Label("Machine").Text!="工作电脑")throw new Exception("Display name missing");
      var grid=(FrameworkElement)win.Content;
      foreach(string p in pages){
        Get<RadioButton>("Nav"+p).IsChecked=true;
@@ -79,14 +79,21 @@ namespace Lan {
        Snap(dir,grid,p,1030,703);
      }
      Get<RadioButton>("NavHost").IsChecked=true;
-     var bound=new {peer="",peerId="",direct=true,controller="STUDIO-PC",root=@"C:\Example",receiving=true,hasController=true,trusted=true,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}};
+     var samples=new object[]{
+       new {id="one",name="书房笔记本",ip="10.23.4.51",auto=true,temporary=false,online=true,busy=false},
+       new {id="two",name="剪辑电脑",ip="10.23.4.53",auto=true,temporary=false,online=true,busy=true},
+       new {id="three",name="客厅电脑",ip="10.23.4.59",auto=false,temporary=false,online=false,busy=false}
+     };
+     var bound=new {name="视频工作站",node="24.15.0",pairing=false,discovering=false,controllers=samples,peerName="",peer="",peerId="",direct=true,controller="STUDIO-PC",root=@"C:\Example",receiving=true,temporary=false,hasController=true,trusted=true,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}};
+     Label("Match").Text="已配对";
      Apply(bound,true);
-     if(Shown("Copy")||!Shown("AutoLink")||!Btn("Rotate").IsEnabled||!direct||!receiving)throw new Exception("Unexpected direct controls");
-     Snap(dir,grid,"Direct",1030,730);
+     if(Shown("PairedCard")||Label("Match").Text.Contains("已配对"))throw new Exception("Stale pairing status");
+     if(!Shown("Copy")||Get<StackPanel>("Controllers").Children.Count!=3||!Btn("Rotate").IsEnabled||!direct||!receiving)throw new Exception("Unexpected direct controls");
+     Snap(dir,grid,"Direct",1070,896);
      Console.WriteLine("PASS: direct host, change pairing and stop controls");
-     Apply(new {peer="",peerId="",direct=false,controller="STUDIO-PC",root=@"C:\Example",receiving=false,hasController=true,trusted=false,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}},true);
+     Apply(new {name="视频工作站",node="24.15.0",pairing=false,discovering=false,controllers=new object[]{samples[2]},peerName="",peer="",peerId="",direct=false,controller="STUDIO-PC",root=@"C:\Example",receiving=false,temporary=false,hasController=true,trusted=false,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}},true);
      Snap(dir,grid,"EnableDirect",1030,730);
-     Apply(new {peer="",peerId="",direct=false,controller="",root=@"C:\Example",receiving=true,hasController=false,trusted=false,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}},true);
+     Apply(new {name="视频工作站",node="24.15.0",pairing=false,discovering=true,controllers=new object[0],peerName="",peer="",peerId="",direct=false,controller="",root=@"C:\Example",receiving=true,temporary=false,hasController=false,trusted=false,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}},true);
      Label("Activity").Text="正在等待操控端请求。";
      OnNotice("pairConfirm",new {token="first",name="STUDIO-PC",ip="10.23.4.51",match="12345 67890",write=false});
      if(!Shown("PairDirect"))throw new Exception("Direct option missing");

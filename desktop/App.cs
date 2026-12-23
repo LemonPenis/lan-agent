@@ -15,7 +15,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
-[assembly:AssemblyVersion("0.6.0.0")]
+[assembly:AssemblyVersion("0.7.0.0")]
 [assembly:AssemblyProduct("LAN Agent")]
 [assembly:AssemblyTitle("LAN Agent · 远程项目")]
 
@@ -25,7 +25,7 @@ namespace Lan {
   Bridge api;
   readonly DispatcherTimer poll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
   bool invite,pairQuestion,zipQuestion;
-  readonly string[] pages={"Host","Pair","Chat","Plugin"};
+  readonly string[] pages={"Guide","Host","Pair","Chat","Plugin"};
   string page="Host", approval="";
   bool receiving,paired,legacy,installed,active,closing,ready;
   int busy;
@@ -88,23 +88,31 @@ namespace Lan {
     Action("Rotate",async()=>{
       if(settingLink||reconnecting)return;
       if(active){Note("请先结束本轮任务再更换配对。",true);return;}
-      if(!Confirm("更换后旧连接将失效，另一台电脑需要重新配对。旧会话留在本机，不会分享给新配对。确定更换？"))return;
+      if(!Confirm("所有操控端的旧连接都将失效，需要分别重新配对。旧会话留在本机。只添加电脑请取消并点“添加操控端”。确定全部重新配对？"))return;
       await Stop();await Start(true);
     });
-    Action("Copy",Invite);
+    Action("Copy",async()=>{
+      if(!receiving){
+        if(direct){paused=false;await RestoreAfterPause();}
+        else await Start(false);
+        if(invite)return;
+      }
+      if(receiving)await Invite();
+    });
     Action("Paste",async()=>{
       var list=Get<ComboBox>("Devices");list.Items.Clear();
       Note("正在接收附近电脑发出的邀请…");
       var devices=await api.Call("discover");
       foreach(dynamic entry in devices)list.Items.Add(new ComboBoxItem{Content=entry.name+"  ·  "+entry.ip,Tag=entry.id});
       if(list.Items.Count>0)list.SelectedIndex=0;
-      Note(list.Items.Count==0?"首次配对请在被控端点“允许配对”。已配对时直接打开远程会话。":"选择对方，再点请求连接。");
+      Note(list.Items.Count==0?"首次配对请在被控端点“允许配对”或“添加操控端”。已有配对时点“检查连接”。":"选择对方，再点请求连接。");
     });
     Action("Pair",async()=>{
       var entry=Get<ComboBox>("Devices").SelectedItem as ComboBoxItem;
       if(entry==null)throw new Exception("请先查找附近的被控端。");
       if(paired&&!Confirm("连接成功后切换到新的被控端，保留旧记录。继续吗？"))return;
       var info=await api.Call("connect",new{id=entry.Tag});
+      pairing=true;Show("PeerActions",false);Show("RepairPane",false);
       Label("Match").Text="核对  "+info.match+"  ·  请在被控端确认";
       Label("Match").FontSize=16;Note("只在两边校验字样相同时允许配对。");
     });
@@ -114,32 +122,29 @@ namespace Lan {
       Note("已准备好本地插件。请在 DeepSeek Harness 中选择此目录。");
     });
     Action("Forget",async()=>{
-      if(!Confirm("解除本机到对方的连接？历史记录会保留，对方仍需在被控端更换配对才能让旧连接失效。"))return;
-      Apply(await api.Call("forget"));ClearChat();Get<CheckBox>("Auto").IsChecked=false;
+      if(!Confirm("解除本机到对方的连接？历史记录会保留，若要撤销权限，请在被控端移除本机。"))return;
+      Apply(await api.Call("forget"));Label("Match").Text="配对已解除，请重新查找被控端。";ClearChat();Get<CheckBox>("Auto").IsChecked=false;
       Note("已解除本机配对。");
     });
     Action("Check",Check);
     Btn("GoChat").Click+=(s,e)=>{Get<ComboBox>("Kind").SelectedIndex=0;Get<RadioButton>("NavChat").IsChecked=true;};
     Btn("Example").Click+=(s,e)=>{Clipboard.SetText(Label("ExampleText").Text);Note("已复制示例，可以粘贴到 Codex 新聊天。");};
-    Action("Install",async()=>{
-      if(!Confirm("将 LAN Agent 本地插件安装到当前 Windows 用户的 Codex 中。继续吗？"))return;
-      Note("正在安装插件，请稍候…");
-      Apply(await api.Call("install"));Note("插件已安装。重启 Codex 后在新聊天中使用 $lan-agent。");
-    });
     Action("Allow",()=>Decide("once"));Action("Deny",()=>Decide("deny"));Action("Trust",()=>Decide("session"));
     Action("CancelLocal",async()=>{await api.Call("cancelLocal");Note("已请求中止当前任务。");});
-    Action("Revoke",async()=>{await api.Call("revoke");Show("Revoke",false);Note("所有会话已恢复逐次确认。");});
+    Action("Revoke",async()=>{Apply(await api.Call("clearTemporary"));Note("已取消临时信任，已授权的直连不受影响。");});
     SetupDirect();
     SetupChat();
     SetupUpdate();
+    poll.Tick+=async(s,e)=>await RefreshDevices();
     win.Loaded+=async(s,e)=>{
       try{
         api=new Bridge(win.Dispatcher);api.Notice+=OnNotice;
-        Apply(await api.Call("state"),true);
+        var initial=await api.Call("state");Apply(initial,true);
         if(!paired)Get<ComboBox>("Kind").SelectedIndex=1;
         ready=true;
         if(paired&&!legacy)Get<RadioButton>("NavChat").IsChecked=true;
-        Note(legacy?"请关闭旧版接收窗口。建议用新版重新配对，原有会话留在本机。":direct?"正在恢复已授权的直连…":"已配对的电脑可在接收任务中开启直连。");
+        else if(!legacy&&!(bool)initial.hasController&&String.IsNullOrEmpty((string)initial.root))Get<RadioButton>("NavGuide").IsChecked=true;
+        Note(legacy?"请关闭旧版接收窗口。建议用新版重新配对，原有会话留在本机。":direct?"正在恢复已授权的直连…":"按“快速开始”选择本机角色，直接用窗口聊天无需安装插件。");
 
         string restart=Environment.GetEnvironmentVariable("LAN_AGENT_RESTART_ID");
         if(restart=="rollback")Note("更新未完成，已恢复原版本。",true);
@@ -169,7 +174,7 @@ namespace Lan {
   }
   async Task Invite(){
     if(invite){await api.Call("endInvite");return;}
-    await api.Call("invite");
+    await api.Call("addController");Show("Masked",true);
     invite=true;Btn("Copy").Content="停止邀请";
     Label("Masked").Text="等待附近电脑 · 2 分钟";
     Note("请在另一台电脑查找本机。确认前核对两边的校验字样。");
@@ -184,7 +189,8 @@ namespace Lan {
       await Run(()=>Refresh(paired&&Outgoing));
       if(Shown("Composer"))Field("Draft").Focus();
     }
-    if(page=="Pair"&&paired)await Run(Check);
+    if(page=="Pair"&&paired&&!pairing)await Run(Check);
+    if(page=="Plugin"&&!diagnosing)await Run(()=>Inspect(false));
   }
   void Apply(dynamic state,bool update=false){
     paired=(string)state.peer!="";
@@ -200,41 +206,35 @@ namespace Lan {
     bool peerChanged=peerId!=(string)state.peerId;
     ApplyConnection(state);
     if(peerChanged||!paired)Label("PeerBadge").Text=paired?"●  已配对":"●  尚未配对";
-    Label("Peer").Text=paired?state.peer:"尚未配对";
+    if(!paired)Label("Peer").Text="尚未配对";
     if(paired)Label("Direct").ToolTip="直连  ·  "+state.peer+"\n远程任务使用 GPT-6.3 Astra · 极高";
     Label("PeerInfo").Text=paired?"已保存配对，可检查连接状态。":"配对成功后，可以直接聊天或在 Codex 中调用插件。";
-    Show("PeerActions",paired);
-    installed=(string)state.plugin=="0.6.0";
-    Label("PluginState").Text=installed?"已部署 0.6.0  ·  若工具未出现，可以重新安装后重启 Codex。":
-        ((string)state.plugin==""?"尚未部署  ·  只需在操控端安装。":"检测到本地版本 "+state.plugin+"，可更新到 0.6.0。");
-    Btn("Install").Content=installed?"重新安装":((string)state.plugin==""?"安装插件":"更新插件");
     UpdateComposer();
   }
-  async Task Start(bool rotate,bool allowDirect=false){
+  async Task Start(bool rotate,bool allowDirect=false,string device=null){
     var ip=(string)Get<ComboBox>("IP").SelectedItem;
     if(String.IsNullOrEmpty(ip))throw new Exception("没有可用的局域网地址，请联网后点刷新。");
     var folder=Field("Folder").Text.Trim().Trim('"');
     if(folder=="")throw new Exception("请先选择项目文件夹。");
     if(rotate&&legacy&&!Confirm("启用新版配对后，旧连接失效，原有记录仍可离线查看。继续吗？"))return;
-    settingLink=true;Enable("Setup",false);Enable("AutoLink",false);Note("正在检查 Codex 登录和接收地址…");
+    settingLink=true;Enable("Setup",false);Enable("Copy",false);Note("正在检查 Codex 登录和接收地址…");
     try{
-      var state=await api.Call("start",new{folder,ip,write=IsChecked("Writable"),rotate,direct=allowDirect,trust=IsChecked("TrustSaved"),share=Field("Share").Text.Trim()});
+      var state=await api.Call("start",new{folder,ip,write=IsChecked("Writable"),rotate,direct=allowDirect,device,trust=IsChecked("TrustSaved"),share=Field("Share").Text.Trim()});
       Apply(state);Get<CheckBox>("TrustSaved").IsChecked=false;
       if(!direct)Label("Activity").Text=(bool)state.trusted?"已信任配对电脑，停止接收后恢复确认。":"准备就绪，等待另一台电脑发送任务。";
       Note("已开始接收，已配对的设备可直接发送任务。");if(!(bool)state.hasController)await Invite();
-    }finally{settingLink=false;Enable("Setup",!receiving&&!direct);Enable("AutoLink",true);}
+    }finally{settingLink=false;Enable("Setup",!receiving&&!direct);Enable("Copy",true);}
   }
   async Task Stop(){
     invite=false;paused=direct;
     Apply(await api.Call("stop"));Show("Revoke",false);
     SetActive(false);Label("Activity").Text="已停止接收。";Note(direct?"本次暂停接收，下次打开窗口恢复直连。":"已关闭本机接收。");
   }
-  async Task ReloadPeer(){Apply(await api.Call("state"));await Check();}
   async Task Check(){
     Note("正在检查连接…");
     try{
       var info=await api.Call("status");
-      DisplayPeer(info);Note("连接正常。");
+      ApplyPeer(await api.Call("state"));DisplayPeer(info);Note("已验证任务端口，连接正常。");
     }catch{PeerOffline();throw;}
   }
   void SetActive(bool on){active=on;Show("CancelLocal",on&&approval=="");}
@@ -244,7 +244,7 @@ namespace Lan {
     if(zip)return;
     if(pairing){
       var state=await api.Call("state");Apply(state);
-      Label("Activity").Text=choice=="deny"?"已拒绝配对。":!(bool)state.hasController?"配对未完成，请重试。":direct?"已开启直连，下次打开窗口自动恢复。":choice=="session"?"本次接收期间免确认。":"已允许配对，等待任务。";
+      Label("Activity").Text=choice=="deny"?"已拒绝配对。":!(bool)state.hasController?"配对未完成，请重试。":choice=="direct"?"已为该电脑开启直连，下次打开窗口自动恢复。":choice=="session"?"本次接收期间免确认。":"已允许配对，等待任务。";
       return;
     }
     if(choice=="session")Show("Revoke",true);
@@ -269,12 +269,25 @@ namespace Lan {
       Label("UploadInfo").Text=waiting?"正在等待被控端批准原件…":"发送原件  "+SizeOf(Convert.ToDouble(data.bytes))+" / "+SizeOf(Convert.ToDouble(data.size));return;
     }
     if(name=="inviteEnd"){
-      invite=false;Btn("Copy").Content="允许配对";if(Shown("Copy"))Label("Masked").Text=receiving?"邀请已结束":"尚未启用";return;
+      invite=false;Show("Masked",false);Btn("Copy").Content=Get<StackPanel>("Controllers").Children.Count>0?"＋ 添加操控端":"允许配对";return;
     }
     if(name=="paired"||name=="pairFailed"){
-      bool ok=name=="paired";
-      Label("Match").Text=ok?"已配对":"配对取消或超时，请重新查找。";
-      if(ok){ClearChat();await Run(ReloadPeer);Get<ComboBox>("Kind").SelectedIndex=0;Get<RadioButton>("NavChat").IsChecked=true;}else Note("配对未完成，原有连接未更改。",true);
+      bool ok=name=="paired";pairing=false;
+      await Run(async()=>{
+        var state=await api.Call("state");Apply(state);
+        if(!ok||!paired){
+          Label("Match").Text="配对未完成，请重新查找。";
+          Note("未建立新连接。请确认两台电脑的校验字样一致。",true);return;
+        }
+        ClearChat();
+        Note("配对已保存，正在验证任务连接…");
+        try{await Check();}
+        catch(Exception ex){
+          Note("已保存配对，但暂时无法连接任务端口。请检查被控端是否接收、TCP 47661 和防火墙。"+ex.Message,true);
+          return;
+        }
+        OpenController();
+      });
       return;
     }
     if(name=="confirm"||name=="pairConfirm"){
@@ -298,7 +311,7 @@ namespace Lan {
     } else if(name=="activity"){
       var d=(IDictionary<string,object>)data;
       if(d.ContainsKey("status")){
-        SetActive(true);Label("Activity").Text=approval==""?"正在处理请求…":"等待你确认。";
+        SetActive(true);Label("Activity").Text=(string)data.device+"  ·  "+(approval==""?"正在处理请求…":"等待你确认。");
       }else{
         string detail=(string)data.detail;
         string end=detail.Split(' ').Last();
@@ -324,7 +337,7 @@ namespace Lan {
       new Shell().Preview(args[0]);return 0;
 #else
       bool owns;
-      using(var mutex=new Mutex(true,@"Local\LANAgent_Desktop_06",out owns)){
+      using(var mutex=new Mutex(true,@"Local\LANAgent_Desktop_07",out owns)){
         if(!owns){MessageBox.Show("LAN Agent 已经打开，请从任务栏切换到现有窗口。","LAN Agent");return 0;}
         var app=new Application();
         app.DispatcherUnhandledException+=(s,e)=>{MessageBox.Show(e.Exception.Message,"LAN Agent");e.Handled=true;};
