@@ -1,6 +1,6 @@
 {
   "name":"lan-agent",
-  "version":"0.7.3",
+  "version":"0.7.4",
   "description":"在 Codex 会话中向已配对的另一台电脑发消息、同步记录、选择下载文件。",
   "author":{"name":"LAN Agent"},
   "skills":"./skills/",

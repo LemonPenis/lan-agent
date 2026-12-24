@@ -114,6 +114,56 @@ export function localImage(dir,chat,id){
     return snapshot(fd,stat,true);
   }finally{fs.closeSync(fd);}
 }
+export function imageFolder(home,folder){
+  try{
+    if(typeof folder!=='string'||!path.isAbsolute(folder)||path.normalize(folder)!==folder||
+       (process.platform==='win32'&&!/^[a-z]:\\/i.test(folder)))return '';
+    const real=fs.realpathSync.native(folder);
+    if(path.relative(folder,real)!==''||!fs.lstatSync(folder).isDirectory())return '';
+    // A user-chosen copy must not become another chat's cached download.
+    if(/^(mirror|inbox)(?:[\\/]|$)/i.test(path.relative(home,real)))return '';
+    return real;
+  }catch{return '';}
+}
+const imageType=name=>path.extname(name).toLowerCase().replace(/^\.jpeg$/,'.jpg');
+function matchesImage(type,bytes){
+  if(bytes.length<26)return false;
+  const head=bytes.subarray(0,16).toString('latin1');
+  switch(type){
+    case '.png':return bytes.length>=57&&head==='\x89PNG\r\n\x1a\n\0\0\0\rIHDR'&&
+      bytes.readUInt32BE(16)>0&&bytes.readUInt32BE(20)>0&&bytes.subarray(-12).toString('hex')==='0000000049454e44ae426082';
+    case '.jpg':return head.startsWith('\xff\xd8\xff')&&bytes.lastIndexOf('\xff\xd9','latin1')>2;
+    case '.gif':return /^GIF8[79]a/.test(head)&&bytes.readUInt16LE(6)>0&&bytes.readUInt16LE(8)>0&&bytes.includes(0x3b,13);
+    case '.bmp':return head.startsWith('BM')&&bytes.readUInt32LE(10)>=26&&bytes.readUInt32LE(10)<bytes.length;
+    default:return false;
+  }
+}
+// Only the destination comes from the desktop. The source must be a published
+// image from the chosen mirror, including mirrors of past pairings.
+export function saveImage(home,dir,chat,id,target){
+  const type=imageType(imageInfo(chat,id).name);
+  if(typeof target!=='string'||path.normalize(target)!==target||!imageFolder(home,path.dirname(target)))
+    throw Error('请选择本机上已存在的文件夹，请避开会话记录目录。');
+  if(imageType(safePart(path.basename(target)))!==type)throw Error('请保留原图的文件扩展名。');
+  const {bytes}=localImage(dir,chat,id);
+  if(!matchesImage(type,bytes))throw Error('图片内容与扩展名不符或文件不完整。');
+  // Stage the verified bytes, never reopen the possibly changed source path.
+  const tmp=path.join(path.dirname(target),'.lan-'+randomUUID()+'.part');
+  let fd,created=false;
+  try{
+    fd=fs.openSync(tmp,'wx',0o600);created=true;
+    fs.writeFileSync(fd,bytes);
+    fs.closeSync(fd);fd=null;
+    fs.copyFileSync(tmp,target,fs.constants.COPYFILE_EXCL);
+    return {path:target,size:bytes.length};
+  }catch(e){
+    if(e.code==='EEXIST')throw Error('已存在同名文件，请换一个文件名。');
+    throw Error('无法保存图片，请检查文件夹写入权限和磁盘空间。');
+  }finally{
+    if(fd!=null)fs.closeSync(fd);
+    if(created)try{fs.unlinkSync(tmp);}catch{}
+  }
+}
 export function readChunk(root, chat, id, offset) {
   const f=fileInfo(chat,id);
   if(!Number.isSafeInteger(offset)||offset<0||offset>f.size) throw Error('下载位置错误');

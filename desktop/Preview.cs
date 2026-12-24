@@ -29,6 +29,11 @@ namespace Lan {
          if(receiving||paired)throw new Exception("Unexpected non-empty profile");
          var records=(object[])await api.Call("list",new{kind="mirror"});
          if(records.Length!=0)throw new Exception("Unexpected records");
+         if((string)await api.Call("imageFolder")!=""||AvailableName(dir,"sample.png")!="sample (2).png"||
+            SuggestedImageName("抠图-56e86a39-f7cc-4eb7-bb4b-48cc327ce8d6.png",".png")!="抠图.png"||
+            SuggestedImageName(@"..\CON.png",".png")!="图片.png"||
+            SuggestedImageName("风景 夏日.JPG",".jpg")!="风景 夏日.jpg")throw new Exception("Unsafe image suggestion");
+         Console.WriteLine("PASS: save original / initial directory / collision and name handling");
          try {await api.Call("pair",new {code="不正确的测试内容"});throw new Exception("Invalid pairing accepted");}
          catch(Exception ex){if(!ex.Message.Contains("无效"))throw;}
          try{await api.Call("ask",new{prompt="预览测试",media=new[]{picture}});throw new Exception("Missing peer expected");}
@@ -82,6 +87,9 @@ namespace Lan {
          if(((ListBoxItem)list.Items[0]).Visibility!=Visibility.Collapsed||((ListBoxItem)list.Items[1]).Visibility!=Visibility.Visible)throw new Exception("Conversation filter");
          SetFilter("");Field("Search").Clear();
          if(tiles.Count!=1||!tiles[0].Done)throw new Exception("Image preview missing");
+         var card=(StackPanel)tiles[0].Button.Parent;
+         var actions=(DockPanel)((Border)card.Children[1]).Child;
+         if(((Button)actions.Children[0]).Content.ToString()!="另存为")throw new Exception("Missing save action");
          Snap(dir,grid,p+"Wide",1190,860);
          chosen.Add(new Chosen{path=sample,item=picture});RenderAttachments();
          if(!Shown("MediaChoice")||!IsChecked("Originals")||OriginalPolicy(false)!=""||OriginalPolicy(true)!="none")throw new Exception("Missing default image original");

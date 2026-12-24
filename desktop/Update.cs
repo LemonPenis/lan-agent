@@ -22,7 +22,7 @@ namespace Lan {
   public readonly byte[] Zip;
   public readonly Version Version;
   public static readonly Version Current=new Version(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
-  static byte[] Read(Stream input,int limit){
+  internal static byte[] Read(Stream input,int limit){
     using(var output=new MemoryStream()){
       var buf=new byte[65536];int n;
       while((n=input.Read(buf,0,buf.Length))>0){
@@ -32,9 +32,10 @@ namespace Lan {
       return output.ToArray();
     }
   }
-  public static Release Fetch(){
+  public static Release Fetch(){return new Release(Download(Url,8*MB));}
+  internal static byte[] Download(string url,int limit){
     ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-    var req=(HttpWebRequest)WebRequest.Create(Url);
+    var req=(HttpWebRequest)WebRequest.Create(url);
     req.UserAgent="LAN-Agent/"+Current;
     req.Timeout=req.ReadWriteTimeout=30000;
     req.AllowAutoRedirect=false;
@@ -42,16 +43,26 @@ namespace Lan {
     try{
       using(var r=(HttpWebResponse)req.GetResponse())
       using(var stream=r.GetResponseStream()){
-        if(r.StatusCode!=HttpStatusCode.OK)throw new IOException("GitHub 未返回源码包。");
-        return new Release(Read(stream,8*MB));
+        if(r.StatusCode!=HttpStatusCode.OK)throw new IOException("GitHub 未返回完整发布包。");
+        Check(r.ContentLength<=limit);
+        return Read(stream,limit);
       }
     }catch(WebException ex){throw new IOException("无法从 GitHub 获取版本，请检查网络后重试。"+ex.Status);}
   }
-  static void Check(bool ok){
+  internal static void Check(bool ok){
     if(!ok)throw new InvalidDataException("未通过发布签名或文件完整性检查，已停止。");
   }
   public static string Digest(byte[] data){
     using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","").ToLowerInvariant();
+  }
+  internal static void VerifySignature(byte[] data,byte[] signature){
+    var sig=Convert.FromBase64String(Encoding.ASCII.GetString(signature));
+    using(var key=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("publisher.xml")))
+    using(var rsa=new RSACryptoServiceProvider(new CspParameters(24))){
+      rsa.PersistKeyInCsp=false;
+      rsa.FromXmlString(key.ReadToEnd());
+      Check(rsa.VerifyData(data,"SHA256",sig));
+    }
   }
   public Release(byte[] source){
     Zip=source;
@@ -77,13 +88,7 @@ namespace Lan {
     }
     Check(files.ContainsKey(Manifest)&&files.ContainsKey(Signature));
     var data=files[Manifest];
-    var sig=Convert.FromBase64String(Encoding.ASCII.GetString(files[Signature]));
-    using(var key=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("publisher.xml")))
-    using(var rsa=new RSACryptoServiceProvider(new CspParameters(24))){
-      rsa.PersistKeyInCsp=false;
-      rsa.FromXmlString(key.ReadToEnd());
-      Check(rsa.VerifyData(data,"SHA256",sig));
-    }
+    VerifySignature(data,files[Signature]);
     var lines=Encoding.ASCII.GetString(data).TrimEnd('\n').Split('\n');
     var header=Regex.Match(lines[0],@"\ALAN-Agent-Source-v1 (\d+\.\d+\.\d+)\z");
     Check(header.Success);
@@ -100,6 +105,8 @@ namespace Lan {
     var pkg=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(files["package.json"]));
     Check((string)pkg["version"]==Version.ToString());
   }
+#if PREVIEW
+  public string ManifestDigest {get{return Digest(files[Manifest]);}}
   public byte[] Build(){
     string root=Path.GetFullPath(Path.Combine(Path.GetTempPath(),"LAN-Agent-"+Guid.NewGuid().ToString("N")));
     if(Directory.Exists(root))throw new IOException("临时目录冲突。");
@@ -127,6 +134,7 @@ namespace Lan {
         try{Directory.Delete(root,true);}catch(IOException){}catch(UnauthorizedAccessException){}
     }
   }
+#endif
  }
  internal partial class Shell {
   bool updating;
@@ -142,10 +150,10 @@ namespace Lan {
     updating=true;
     if(install){poll.Stop();Enable("Rail",false);Enable("Body",false);}
     Label("UpdateLabel").Text="正在检查…";
-    Note("正在从 GitHub 下载并验证发布签名…");
+    Note(install?"正在从 GitHub 下载 Windows 程序并验证发布签名…":"正在下载并验证完整源码…");
     try{
-      var release=await Task.Run(()=>Release.Fetch());
       if(!install){
+        var release=await Task.Run(()=>Release.Fetch());
         var save=new Microsoft.Win32.SaveFileDialog{Title="保存 LAN Agent 完整源码",Filter="ZIP 压缩包|*.zip",FileName="LAN-Agent-"+release.Version+"-source.zip",DefaultExt=".zip",OverwritePrompt=false};
         if(save.ShowDialog(win)!=true){Note("已取消保存源码。");return;}
         if(File.Exists(save.FileName))throw new IOException("该文件已存在，请选择其他名称。");
@@ -153,13 +161,13 @@ namespace Lan {
         Note("源码已验证并保存  ·  "+save.FileName);
         return;
       }
-      if(release.Version<=Release.Current){
-        Note("已是最新版本  ·  "+Release.Current+"  ·  GitHub 签名验证通过。");return;
+      var binary=await Task.Run(()=>WindowsRelease.Fetch());
+      if(!binary.IsUpgrade(Release.Current)){
+        Note("已是最新版本  ·  "+Release.Current+"  ·  发布签名验证通过。");return;
       }
       Label("UpdateLabel").Text="正在更新…";
-      Note("正在构建 "+release.Version+"，完成后将自动重新打开。");
-      var exe=await Task.Run(()=>release.Build());
-      await api.Call("queueUpdate",new{image=Convert.ToBase64String(exe),sha256=Release.Digest(exe)});
+      Note("已验证 "+binary.Version+"，正在备份当前版本，随后将自动重新打开。");
+      await api.Call("queueUpdate",new{image=Convert.ToBase64String(binary.Image),sha256=binary.Digest});
       closing=true;win.Close();
     }finally{
       updating=false;

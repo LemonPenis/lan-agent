@@ -19,7 +19,7 @@ import {devices,displayName,localName,rename,primary,presence,writeDevices} from
 import { AppServer } from './codex.mjs';
 import { localIP,request, serve, addresses, newKey, pairingCode, parsePair } from './net.mjs';
 import {sampleVideo} from './video.mjs';
-import { download,downloaded,fileInfo } from './files.mjs';
+import { download,downloaded,fileInfo,imageFolder,saveImage } from './files.mjs';
 import { PairClient,advertise } from './pair.mjs';
 
 function project(input,home) {
@@ -353,6 +353,12 @@ export class Desktop {
         if(!id)throw Error('没有待确认的更新。');
         delete process.env.LAN_AGENT_RESTART_ID;
         acknowledge(this.home,id);
+        this.syncAfterUpdate=true;
+        return true;
+      }
+      case 'updatePlugins':{
+        if(!this.syncAfterUpdate)throw Error('没有待同步的更新。');
+        this.syncAfterUpdate=false;
         const messages=[];
         if(this.state().plugin){
           try{await installPlugin();messages.push('请重启 Codex。');}
@@ -453,6 +459,13 @@ export class Desktop {
       });
       case 'list':return this.list(p.kind);
       case 'previewImage':return previewImage(this,p);
+      case 'imageFolder':
+        try{return imageFolder(this.home,config(this.home,'image-folder')?.path);}catch{return '';}
+      case 'saveImage':return this.local('mirror',p.archive,db=>{
+        const saved=saveImage(this.home,db.dir,db.read(uuid(p.id)),p.file,p.target);
+        try{putConfig(this.home,'image-folder',{path:path.dirname(saved.path)});}catch{ /* Saved even if preferences are read-only. */ }
+        return saved;
+      });
       case 'downloadDirectory':return this.local('mirror',p.archive,db=>{
         const chat=db.read(uuid(p.id)),file=fileInfo(chat,p.file);
         const target=downloaded(db.dir,chat.id,file);

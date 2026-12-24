@@ -265,19 +265,33 @@ namespace Lan {
     Note("等待对方确认下载整个共享项目。");
     try{
       var result=await api.Call("projectZip",new{target=save.FileName});
-      lastDir=Path.GetDirectoryName((string)result.path);Show("Reveal",true);
+      lastDir=Path.GetDirectoryName((string)result.path);Btn("Reveal").ToolTip="打开保存位置  ·  "+lastDir;Show("Reveal",true);
       Note("项目已保存  ·  "+result.count+" 个文件  ·  跳过 "+result.skipped+" 项  ·  "+result.path);
     }finally{downloading=false;Show("Transfer",false);Btn("Pause").Content="暂停";Get<ProgressBar>("Bar").IsIndeterminate=false;}
   }
-  async Task Download(string id,string group,string file){
+  async Task Download(string id,string group,string file,string target=null,bool cached=false){
     if(downloading)throw new Exception("请等待当前下载完成。");
-    downloading=true;Show("Transfer",true);Show("Reveal",false);Get<ProgressBar>("Bar").Value=0;
+    downloading=true;Show("Transfer",!cached);Show("Reveal",false);Get<ProgressBar>("Bar").Value=0;
     Label("FileProgress").Text="正在准备下载…";
     try{
-      var result=await api.Call("download",new{id,archive=group,file});
-      lastDir=Path.GetDirectoryName((string)result.path);Show("Reveal",true);
-      Note("已下载 "+Path.GetFileName((string)result.path)+"，可从右上角打开下载目录。");
-      if(Outgoing&&current==id&&group==archive){updated="download";pictures.Remove(file);await Read();}
+      string saved=null;
+      if(!cached){
+        var result=await api.Call("download",new{id,archive=group,file});
+        saved=(string)result.path;
+        if(Outgoing&&current==id&&group==archive){
+          updated="download";pictures.Remove(file);
+          await Run(()=>Read());
+        }
+      }
+      if(target!=null){
+        Show("Transfer",false);
+        Note("正在保存原图…");
+        var copy=await api.Call("saveImage",new{id,archive=group,file,target});
+        saved=(string)copy.path;
+      }
+      lastDir=Path.GetDirectoryName(saved);
+      Btn("Reveal").ToolTip="打开保存位置  ·  "+lastDir;Show("Reveal",true);
+      Note(target!=null?"图片已保存  ·  "+saved:"已下载 "+Path.GetFileName(saved)+"，可从右上角打开下载目录。");
     }finally{downloading=false;Show("Transfer",false);}
   }
  }

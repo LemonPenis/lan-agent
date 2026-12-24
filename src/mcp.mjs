@@ -110,7 +110,7 @@ export async function mcp(home){
     try {message=JSON.parse(line);}catch{send({id:null,error:{code:-32700,message:'invalid JSON'}});return;}
     const {id,method,params}=message||{};
     if(id==null) return;
-    if(method==='initialize') send({id,result:{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'lan-agent',version:'0.7.3'}}});
+    if(method==='initialize') send({id,result:{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'lan-agent',version:'0.7.4'}}});
     else if(method==='ping') send({id,result:{}});
     else if(method==='tools/list') send({id,result:{tools}});
     else if(method==='tools/call'){

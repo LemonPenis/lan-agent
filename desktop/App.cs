@@ -15,12 +15,13 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
-[assembly:AssemblyVersion("0.7.3.0")]
+[assembly:AssemblyVersion("0.7.4.0")]
 [assembly:AssemblyProduct("LAN Agent")]
 [assembly:AssemblyTitle("LAN Agent · 远程项目")]
 
 namespace Lan {
  internal partial class Shell {
+  static bool pendingUpdate;
   readonly Window win;
   Bridge api;
   readonly DispatcherTimer poll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
@@ -149,15 +150,21 @@ namespace Lan {
 
         string restart=Environment.GetEnvironmentVariable("LAN_AGENT_RESTART_ID");
         if(restart=="rollback")Note("更新未完成，已恢复原版本。",true);
-        else if(!String.IsNullOrEmpty(restart)){
+        else if(pendingUpdate){
+          await api.Call("updateReady");
+          pendingUpdate=false;
           Note("已更新至 "+Release.Current+"，正在同步本机插件…");
-          await Run(async()=>{string result=await api.Call("updateReady");Apply(await api.Call("state"));Note("已更新至 "+Release.Current+"。"+result);});
+          await Run(async()=>{string result=await api.Call("updatePlugins");Apply(await api.Call("state"));Note("已更新至 "+Release.Current+"。"+result);});
         }
         if(!closing){
           await RestoreDirect(true);
           if(!closing)poll.Start();
         }
-      }catch(Exception ex){MessageBox.Show(win,ex.Message,"LAN Agent");closing=true;win.Close();}
+      }catch(Exception ex){
+        // An unacknowledged child must release the exe for the parent's rollback.
+        if(!pendingUpdate)MessageBox.Show(win,ex.Message,"LAN Agent");
+        closing=true;win.Close();
+      }
     };
     win.Closing+=async(s,e)=>{
       if(closing)return;
@@ -339,16 +346,23 @@ namespace Lan {
 #if PREVIEW
       if(args.Length==2&&args[0]=="--verify"){
         var release=args[1]=="--online"?Release.Fetch():new Release(File.ReadAllBytes(args[1]));
+        if(args[1]=="--online")WindowsRelease.Fetch().VerifySource(release);
         Console.WriteLine("Verified "+release.Version+" / newer: "+(release.Version>Release.Current)+" / build bytes: "+release.Build().Length);
+        return 0;
+      }
+      if(args.Length==3&&args[0]=="--verify-binary"){
+        WindowsRelease.SelfTest(File.ReadAllBytes(args[1]),new Release(File.ReadAllBytes(args[2])));
         return 0;
       }
       new Shell().Preview(args[0]);return 0;
 #else
+      Guid restart;
+      pendingUpdate=Guid.TryParse(Environment.GetEnvironmentVariable("LAN_AGENT_RESTART_ID"),out restart);
       bool owns;
       using(var mutex=new Mutex(true,@"Local\LANAgent_Desktop_07",out owns)){
-        if(!owns){MessageBox.Show("LAN Agent 已经打开，请从任务栏切换到现有窗口。","LAN Agent");return 0;}
+        if(!owns){if(!pendingUpdate)MessageBox.Show("LAN Agent 已经打开，请从任务栏切换到现有窗口。","LAN Agent");return 0;}
         var app=new Application();
-        app.DispatcherUnhandledException+=(s,e)=>{MessageBox.Show(e.Exception.Message,"LAN Agent");e.Handled=true;};
+        app.DispatcherUnhandledException+=(s,e)=>{e.Handled=true;if(pendingUpdate)app.Shutdown(1);else MessageBox.Show(e.Exception.Message,"LAN Agent");};
         return app.Run(new Shell().win);
       }
 #endif
@@ -356,7 +370,7 @@ namespace Lan {
 #if PREVIEW
       Console.Error.WriteLine(e.ToString());
 #else
-      MessageBox.Show(e.GetBaseException().Message,"LAN Agent");
+      if(!pendingUpdate)MessageBox.Show(e.GetBaseException().Message,"LAN Agent");
 #endif
       return 1;
     }

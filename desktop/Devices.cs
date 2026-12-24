@@ -55,7 +55,7 @@ namespace Lan {
     try{
       var state=await api.Call(install?"install":"diagnose");
       ApplyLocal(state);
-      installed=(string)state.plugin=="0.7.3";
+      installed=(string)state.plugin=="0.7.4";
       string current=(string)state.plugin;
       pluginMessage=(string)state.version+"  ·  "+(current==""?"未安装操控端插件":("插件 "+current+((bool)state.enabled?"  ·  已启用":"  ·  待启用")));
       Btn("Install").Content=installed?"重新安装":current==""?"安装插件":"更新插件";

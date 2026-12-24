@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 
 namespace Lan {
  internal partial class Shell {
@@ -88,12 +89,25 @@ namespace Lan {
       Child=new Image{Source=bitmap,MaxHeight=320,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both}};
     if(follow&&button.IsLoaded)viewport.ScrollToEnd();
   }
-  void Enlarge(string title,BitmapSource bmp){
+  void Enlarge(string title,BitmapSource bmp,Func<Window,Task<bool>> save){
     var panel=new DockPanel{Margin=new Thickness(18)};
     var viewer=new Window{Title=title+"  ·  预览",Owner=win,Width=Math.Min(910,win.ActualWidth*.94),Height=Math.Min(805,win.ActualHeight*.94),
       WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=panel,Background=ColorOf("#F4F6F7"),FontFamily=win.FontFamily};
     var tools=new DockPanel{Margin=new Thickness(0,0,0,13)};
     DockPanel.SetDock(tools,Dock.Top);panel.Children.Add(tools);
+    if(save!=null){
+      var copy=new Button{Content="另存为",Margin=new Thickness(8,0,0,0),Padding=new Thickness(12,5,12,5),Style=(Style)win.FindResource(typeof(Button))};
+      DockPanel.SetDock(copy,Dock.Right);tools.Children.Add(copy);
+      copy.Click+=async(s,e)=>{
+        copy.IsEnabled=false;
+        try{
+          await Run(async()=>{
+            try{if(await save(viewer))copy.Content="已保存 · 再存一份";}
+            catch(Exception ex){if(viewer.IsVisible)MessageBox.Show(viewer,ex.Message,"保存图片");throw;}
+          });
+        }finally{copy.IsEnabled=true;}
+      };
+    }
     var image=new Image{Source=bmp,Stretch=Stretch.Uniform};
     var canvas=new Border{Child=image,Background=GridBrush(),CornerRadius=new CornerRadius(8),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
     var scroller=new ScrollViewer{Content=canvas,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -114,9 +128,59 @@ namespace Lan {
     viewer.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape)viewer.Close();};
     viewer.ShowDialog();
   }
+  static string SuggestedImageName(string name,string ext){
+    // Remote metadata supplies a suggestion only. Never pass a path to the picker.
+    string stem=name.Substring(0,name.Length-ext.Length).Trim(' ','.');
+    stem=Regex.Replace(stem,@"(?i)(^|[-_])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$","").TrimEnd(' ','.');
+    if(stem.Length==0||stem.Length>100||stem.IndexOfAny(Path.GetInvalidFileNameChars())>=0||
+       Regex.IsMatch(stem,@"(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)|[\u202a-\u202e\u2066-\u2069]"))
+      stem="图片";
+    return stem+ext;
+  }
+  static string AvailableName(string folder,string name){
+    if(String.IsNullOrEmpty(folder))return name;
+    string next=name;
+    for(int i=2;i<1000&&File.Exists(Path.Combine(folder,next));i++)
+      next=Path.GetFileNameWithoutExtension(name)+" ("+i+")"+Path.GetExtension(name);
+    return next;
+  }
+  async Task<string> PickImagePath(Window owner,string name,string ext){
+    string folder=await api.Call("imageFolder");
+    if(!owner.IsVisible||closing)return null;
+    if(!Directory.Exists(folder))folder=Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+    bool jpeg=ext==".jpg"||ext==".jpeg";
+    var save=new Microsoft.Win32.SaveFileDialog{Title="图片另存为",DefaultExt=ext,AddExtension=true,
+      Filter=jpeg?"JPEG 图片|*.jpg;*.jpeg":ext.Substring(1).ToUpperInvariant()+" 图片|*"+ext,
+      InitialDirectory=folder,FileName=AvailableName(folder,SuggestedImageName(name,ext)),
+      CheckPathExists=true,RestoreDirectory=true,OverwritePrompt=false};
+    while(save.ShowDialog(owner)==true){
+      string picked=Path.GetExtension(save.FileName).ToLowerInvariant();
+      if(picked!=ext&&!(jpeg&&(picked==".jpg"||picked==".jpeg"))){
+        MessageBox.Show(owner,"请保留原图片格式 "+ext+"。","保存图片");continue;
+      }
+      if(!File.Exists(save.FileName))return save.FileName;
+      MessageBox.Show(owner,"这个名称已被使用，已为你建议新名称。","保存图片");
+      save.InitialDirectory=Path.GetDirectoryName(save.FileName);
+      save.FileName=AvailableName(save.InitialDirectory,Path.GetFileName(save.FileName));
+    }
+    return null;
+  }
   FrameworkElement FileCard(string id,string group,string file,string name,double size,bool local){
     bool download=Outgoing&&!archived&&paired;
-    bool preview=(local||!archived)&&size<=64*1024*1024&&Pictures.Any(ext=>name.EndsWith(ext,StringComparison.OrdinalIgnoreCase));
+    string ext=Pictures.FirstOrDefault(suffix=>name.EndsWith(suffix,StringComparison.OrdinalIgnoreCase));
+    bool preview=(local||!archived)&&size>0&&size<=64*1024*1024&&ext!=null;
+    Func<Window,Task<bool>> save=null;
+    if(preview&&Outgoing&&(local||download)){
+      bool cached=local;
+      save=async owner=>{
+        if(downloading)throw new Exception("请等待当前下载完成。");
+        string target=await PickImagePath(owner,name,ext);
+        if(target==null)return false;
+        await Download(id,group,file,target,cached);
+        cached=true;
+        return true;
+      };
+    }
     var card=new StackPanel{MaxWidth=430,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,6,0,4)};
     if(preview){
       var button=new Button{Padding=new Thickness(0),Content="正在加载预览…",MinWidth=186,Height=145,
@@ -128,7 +192,7 @@ namespace Lan {
       button.Loaded+=(s,e)=>CheckGallery();
       button.Click+=(s,e)=>{
         var surface=button.Content as Border;
-        if(surface!=null){Enlarge(name,(BitmapSource)((Image)surface.Child).Source);return;}
+        if(surface!=null){Enlarge(name,(BitmapSource)((Image)surface.Child).Source,save);return;}
         tile.Done=false;CheckGallery();
       };
     }
@@ -138,7 +202,14 @@ namespace Lan {
         Margin=new Thickness(12,0,0,0),Foreground=ColorOf("#087568"),BorderBrush=ColorOf("#D3E4E0"),ToolTip="在资源管理器中查看本机副本"};
       DockPanel.SetDock(folder,Dock.Right);line.Children.Add(folder);
       folder.Click+=async(s,e)=>await Run(async()=>OpenFolder((string)await api.Call("downloadDirectory",new{id,archive=group,file})));
-    }else if(download){
+    }
+    if(save!=null){
+      var copy=new Button{Content="另存为",MinHeight=30,FontSize=13,Padding=new Thickness(12,5,12,5),
+        Margin=new Thickness(8,0,0,0),Foreground=Brushes.White,Background=ColorOf("#087568"),BorderBrush=ColorOf("#087568"),
+        ToolTip="选择本机文件夹和文件名，保存原图"};
+      DockPanel.SetDock(copy,Dock.Right);line.Children.Add(copy);
+      copy.Click+=async(s,e)=>await Run(()=>save(win));
+    }else if(!local&&download){
       var button=new Button{Content="↓  下载",MinHeight=30,FontSize=13,Padding=new Thickness(11,5,11,5),
         Margin=new Thickness(16,0,0,0),Foreground=ColorOf("#087568"),BorderBrush=ColorOf("#D3E4E0"),ToolTip="下载完整文件到本机"};
       DockPanel.SetDock(button,Dock.Right);line.Children.Add(button);
@@ -146,7 +217,7 @@ namespace Lan {
     }
     var icon=Text(preview?"\uEB9F":"\uE8A5",18,"#487A76");icon.FontFamily=new FontFamily("Segoe MDL2 Assets");
     icon.Margin=new Thickness(0,0,10,0);icon.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(icon);
-    var info=new StackPanel{VerticalAlignment=VerticalAlignment.Center,MinWidth=120,MaxWidth=260};
+    var info=new StackPanel{VerticalAlignment=VerticalAlignment.Center,MinWidth=105,MaxWidth=local&&save!=null?202:260};
     var display=Text(name,13,"#213C4D");display.FontWeight=FontWeights.Medium;display.TextTrimming=TextTrimming.CharacterEllipsis;
     display.TextWrapping=TextWrapping.NoWrap;info.Children.Add(display);
     info.Children.Add(Text(SizeOf(size)+(local?"  ·  本机副本":archived?"  ·  历史附件":""),11,"#627A88"));line.Children.Add(info);
