@@ -9,7 +9,7 @@ import {mediaInputs} from './media.mjs';
 const maxBytes=64*1024*1024;
 const png=Buffer.from('89504e470d0a1a0a','hex');
 const text=value=>({type:'text',text:value,text_elements:[]});
-const missing='此前图片的原件或预览不可用。需要图片时请用户重新添加，并选择“保存原件到被控端”。';
+const missing='此前图片的原件或预览不可用。需要图片时请用户重新添加，并勾选“图片原件”。';
 const invalid=()=>Object.assign(Error('图片原件已移动、替换或损坏。'),{code:'EIMAGECHANGED'});
 
 // The only sources are files verified at the end of an approved upload.
@@ -49,7 +49,7 @@ export function render(command,data,signal){
   const size=Buffer.alloc(4);size.writeUInt32LE(header.length);
   return new Promise((resolve,reject)=>{
     const proc=execFile(exe,['--lan-image-worker'],{windowsHide:true,encoding:'buffer',timeout:30000,
-      signal,maxBuffer:command.preview?1500000:maxBytes},(error,output)=>{
+      signal,maxBuffer:command.thumbnail?600*1024:command.preview?1500000:maxBytes},(error,output)=>{
       if(error||!output?.length)reject(Object.assign(Error('图像处理失败，请检查原件格式、尺寸和轮廓。'),{code:'EIMAGERENDER'}));
       else resolve(output);
     });

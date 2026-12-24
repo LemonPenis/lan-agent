@@ -8,8 +8,9 @@ import {tmpdir} from 'node:os';
 import {crc32,deflateSync,inflateSync} from 'node:zlib';
 import {Desktop} from '../src/desktop.mjs';
 import {putConfig} from '../src/store.mjs';
-import {newKey} from '../src/net.mjs';
+import {newKey,request} from '../src/net.mjs';
 import {Pictures,render} from '../src/images.mjs';
+import {thumbnailPNG} from '../src/thumbnail.mjs';
 
 // Generate a tiny RGBA fixture. No files from the host profile are needed.
 const signature=Buffer.from('89504e470d0a1a0a','hex');
@@ -167,6 +168,11 @@ test('操控端发送原图，重开被控端后读取同会话并抠图，自�
   const out=await sender.handle('download',{id,archive,file:published.id});
   assert.deepEqual(fs.readFileSync(out.path),fs.readFileSync(path.join(root,results[0])));
   assert.equal(decode(fs.readFileSync(out.path),32,32)(0,0)[3],0);
+  const copy=await sender.handle('read',{kind:'mirror',id,archive});
+  assert.equal(copy.messages.at(-1).files[0].local,true);
+  const localPreview={kind:'mirror',id,archive,file:published.id,local:true};
+  assert.equal(await sender.handle('downloadDirectory',localPreview),path.dirname(out.path));
+  await assert.rejects(sender.handle('previewImage',{...localPreview,kind:'inbox'}));
   const replaced=Buffer.from(source);replaced[78]^=1;
   fs.writeFileSync(original,replaced);
   await sender.handle('ask',{id,archive,prompt:'再试'});
@@ -176,4 +182,85 @@ test('操控端发送原图，重开被控端后读取同会话并抠图，自�
   const report=await host.handle('export');
   assert.ok(report.includes('保存原件')&&report.includes('续聊读取图片')&&report.includes('轮廓抠图'));
   assert.ok(!report.includes(name)&&!report.includes(folder)&&!report.includes(key));
+  await host.stop();
+  await sender.handle('forget');
+  const offline=await sender.handle('previewImage',localPreview);
+  assert.equal(decode(Buffer.from(offline.png,'base64'),32,32)(0,0)[3],0);
+  await assert.rejects(sender.handle('previewImage',{...localPreview,local:false}));
+  fs.linkSync(out.path,path.join(path.dirname(out.path),'link.png'));
+  await assert.rejects(sender.handle('previewImage',localPreview));
+  await assert.rejects(sender.handle('downloadDirectory',localPreview));
+});
+
+test('图片卡片仅接受尺寸受限的 RGBA PNG，剔除元数据并拒绝错误校验和异常压缩内容',()=>{
+  const source=raster(32,32);
+  const pixel=decode(Buffer.from(thumbnailPNG(source).png,'base64'),32,32);
+  assert.equal(pixel(7,8)[3],128);
+  const corrupt=Buffer.from(source);corrupt[30]^=1;
+  for(const data of [corrupt,raster(721,1),Buffer.from('https://invalid.example/a.png'),
+    Buffer.concat([source,Buffer.from('extra')]),
+    Buffer.concat([source.subarray(0,33),chunk('IDAT',deflateSync(Buffer.alloc(1_000_000))),source.subarray(-12)])])
+    assert.throws(()=>thumbnailPNG(data));
+});
+
+test('已发布图片按需显示透明预览，兼容旧会话，拒绝跨会话、跨设备和原图篡改',{timeout:25000},async t=>{
+  if(!built())return t.skip('需先构建当前版本的 Windows 桌面程序');
+  const prior=process.env.LAN_AGENT_UI;
+  process.env.LAN_AGENT_UI=exe;
+  const tmp=()=>fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(),'缩略图-')));
+  const root=tmp(),home=tmp(),ip='127.0.0.1',key=newKey(),sender=new Desktop(tmp());
+  const other={ip,key:newKey(),identity:randomUUID()};
+  const host=new Desktop(home,()=>{},{port:0,addresses:()=>[ip],login:async()=>{},
+    execute:async({emit})=>emit('agent','结果\nLAN_FILE: LAN-Output/结果.png\nLAN_FILE: LAN-Output/旧图.png\nLAN_FILE: LAN-Output/说明.txt')});
+  t.after(async()=>{
+    await host.stop();
+    if(prior===undefined)delete process.env.LAN_AGENT_UI;else process.env.LAN_AGENT_UI=prior;
+  });
+  const out=path.join(root,'LAN-Output'),small=path.join(out,'结果.png'),big=path.join(out,'旧图.png');
+  fs.mkdirSync(out);
+  const source=raster(32,32),stamp=new Date(1700000000000);
+  fs.writeFileSync(small,source);fs.utimesSync(small,stamp,stamp);
+  fs.writeFileSync(big,raster(1600,900));fs.writeFileSync(path.join(out,'说明.txt'),'test');
+  putConfig(home,'host',{root,ip,key,desktop:true,scoped:true,paired:true,controllers:[
+    {id:'lan-agent-1',key,name:'操控端',ip},{id:other.identity,key:other.key,name:'另一台',ip}
+  ]});
+  await host.handle('start',{folder:root,ip,direct:true});
+  other.port=host.receiver.scope.port;
+  putConfig(sender.home,'peer',{ip,key,port:other.port});
+  const {id}=await sender.handle('ask',{prompt:'预览'});
+  await host.active?.job;
+  const db=host.receiver.main.db,entry=db.read(id);
+  const [first,old,txt]=entry.messages.at(-1).files;
+  assert.ok(first.digest);
+  delete old.digest;db.commit(entry); // Simulate a publication from 0.7.2.
+  const sync=await request(sender.peer,{op:'sync',id,since:0});
+  assert.deepEqual(Object.keys(sync.messages.at(-1).files[0]).sort(),['id','name','size']);
+  const {archive}=sender.list('mirror')[0];
+  const input={kind:'mirror',archive,id,file:first.id};
+  const local={...input,kind:'inbox',archive:host.list('inbox')[0].archive};
+  const preview=await sender.handle('previewImage',input);
+  assert.deepEqual(Object.keys(preview),['png']);
+  assert.deepEqual(preview,await host.handle('previewImage',local));
+  assert.equal(decode(Buffer.from(preview.png,'base64'),32,32)(7,5)[3],128);
+  const legacy=await sender.handle('previewImage',{...input,file:old.id});
+  const scaled=Buffer.from(legacy.png,'base64');
+  assert.ok(scaled.length<=600*1024);
+  decode(scaled,720,405);
+  assert.equal(fs.existsSync(path.join(sender.home,'mirror',archive,'downloads')),false);
+  const second=await sender.handle('ask',{prompt:'新会话'});
+  await host.active?.job;
+  const cmd={op:'previewImage',id,file:first.id};
+  await assert.rejects(request(other,cmd));
+  await assert.rejects(request(sender.peer,{...cmd,id:second.id}));
+  for(const file of [txt.id,randomUUID(),'LAN-Output/结果.png'])await assert.rejects(request(sender.peer,{...cmd,file}));
+  await assert.rejects(sender.handle('previewImage',{...input,archive:'not-current'}));
+  // Preserve the size and timestamp to exercise the digest, even on a cache hit.
+  const replaced=Buffer.from(source);replaced[55]^=1;
+  fs.writeFileSync(small,replaced);fs.utimesSync(small,stamp,stamp);
+  await assert.rejects(sender.handle('previewImage',input),/图片预览不可用/);
+  await assert.rejects(host.handle('previewImage',local),/图片预览不可用/);
+  fs.appendFileSync(big,'!');
+  await assert.rejects(request(sender.peer,{...cmd,file:old.id}),/图片预览不可用/);
+  fs.unlinkSync(small);
+  await assert.rejects(request(sender.peer,cmd),e=>!e.message.includes(root)&&!e.message.includes('结果.png'));
 });

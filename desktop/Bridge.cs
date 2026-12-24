@@ -41,7 +41,7 @@ namespace Lan {
             using(var f=File.Create(path))using(var s=entry.Open())s.CopyTo(f);
           }
         }
-        File.WriteAllText(Path.Combine(dir,".ready"),"0.7.2");
+        File.WriteAllText(Path.Combine(dir,".ready"),"0.7.3");
       }
       return dir;
     }

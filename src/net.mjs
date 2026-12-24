@@ -62,6 +62,8 @@ export function serve({ip,port,key}, handle, lookup=null, report=null) {
         const auth=authenticated.get(socket);
         if(!auth||(lookup&&lookup(auth.id)!==auth.credential))throw Error('此设备的授权已失效。');
         const result=await handle(request,auth.id,socket.remoteAddress);
+        // A preview may finish after the host has removed or replaced a pairing.
+        if(lookup&&lookup(auth.id)!==auth.credential)throw Error('此设备的授权已失效。');
         socket.end(frame({ok:true, result}));
       } catch (e) {
         socket.end(frame({ok:false,error:String(e.message).slice(0,400)}));

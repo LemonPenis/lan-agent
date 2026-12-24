@@ -15,7 +15,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
-[assembly:AssemblyVersion("0.7.2.0")]
+[assembly:AssemblyVersion("0.7.3.0")]
 [assembly:AssemblyProduct("LAN Agent")]
 [assembly:AssemblyTitle("LAN Agent · 远程项目")]
 
@@ -41,6 +41,7 @@ namespace Lan {
   void Note(string text,bool error=false){
     Label("Note").Text=text;
     Label("Note").ToolTip=text;
+    Show("Note",!String.IsNullOrEmpty(text));
     Label("Note").Foreground=ColorOf(error?"#AF343A":"#426376");
   }
   bool Confirm(string msg){
@@ -110,7 +111,7 @@ namespace Lan {
     Action("Pair",async()=>{
       var entry=Get<ComboBox>("Devices").SelectedItem as ComboBoxItem;
       if(entry==null)throw new Exception(paired?"继续使用原配对请点“一键续连”。更换被控端时请先查找电脑。":"请先查找附近的被控端。");
-      if(paired&&!Confirm("要继续原会话，请选“否”再点“一键续连”。地址变更时可用“修复地址”。\n\n与「"+entry.Content+"」新建配对会替换本机当前连接。即使是同一台电脑，也会生成独立的配对记录，旧会话只能离线查看。\n\n确定新建配对吗？"))return;
+      if(paired&&!Confirm("要继续原会话，请选“否”再点“一键续连”。地址变更时可用“修复地址”。\n\n与「"+entry.Content+"」配对会替换当前连接。双方已验证设备身份、且项目相同时，可在授权后继续原会话。其他记录只在本机保留。\n\n确定新建配对吗？"))return;
       var info=await api.Call("connect",new{id=entry.Tag});
       pairing=true;Show("PeerActions",false);Show("PeerOptions",false);Show("RepairPane",false);UpdateComposer();
       Label("Match").Text="核对  "+info.match+"  ·  请在被控端确认";
@@ -123,11 +124,11 @@ namespace Lan {
     });
     Action("Forget",async()=>{
       if(!Confirm("永久删除本机保存的配对？删除后无法一键续连，需要重新核对配对。历史记录会保留。\n\n只是暂时不用，请点“否”再选“暂时断开”。要撤销访问权限，请在被控端移除本机。"))return;
-      Apply(await api.Call("forget"));Label("Match").Text="配对已解除，请重新查找被控端。";ClearChat();Get<CheckBox>("Auto").IsChecked=false;
+      Apply(await api.Call("forget"));Label("Match").Text="配对已解除，请重新查找被控端。";chatKind="inbox";ClearChat();autoSync=false;
       Note("已解除本机配对。");
     });
     SetupConnection();
-    Btn("GoChat").Click+=(s,e)=>{Get<ComboBox>("Kind").SelectedIndex=0;Get<RadioButton>("NavChat").IsChecked=true;};
+    Btn("GoChat").Click+=(s,e)=>OpenController();
     Btn("Example").Click+=(s,e)=>{Clipboard.SetText(Label("ExampleText").Text);Note("已复制示例，可以粘贴到 Codex 新聊天。");};
     Action("Allow",()=>Decide("once"));Action("Deny",()=>Decide("deny"));Action("Trust",()=>Decide("session"));
     Action("CancelLocal",async()=>{await api.Call("cancelLocal");Note("已请求中止当前任务。");});
@@ -140,11 +141,11 @@ namespace Lan {
       try{
         api=new Bridge(win.Dispatcher);api.Notice+=OnNotice;
         var initial=await api.Call("state");Apply(initial,true);
-        if(!paired)Get<ComboBox>("Kind").SelectedIndex=1;
+        if(!paired){chatKind="inbox";ClearChat();}
         ready=true;
         if(paired&&!legacy)Get<RadioButton>("NavChat").IsChecked=true;
         else if(!legacy&&!(bool)initial.hasController&&String.IsNullOrEmpty((string)initial.root))Get<RadioButton>("NavGuide").IsChecked=true;
-        Note(legacy?"请关闭旧版接收窗口。建议用新版重新配对，原有会话留在本机。":direct?"正在恢复已授权的直连…":"按“快速开始”选择本机角色，直接用窗口聊天无需安装插件。");
+        Note(page=="Chat"&&!legacy?"":legacy?"请关闭旧版接收窗口。建议用新版重新配对，原有会话留在本机。":direct?"正在恢复已授权的直连…":"按“快速开始”选择本机角色，直接用窗口聊天无需安装插件。");
 
         string restart=Environment.GetEnvironmentVariable("LAN_AGENT_RESTART_ID");
         if(restart=="rollback")Note("更新未完成，已恢复原版本。",true);
@@ -181,18 +182,26 @@ namespace Lan {
   }
   async void Navigate(string target){
     page=target;
+    bool chat=page=="Chat";
+    Show("StandardRail",!chat);
+    Get<DockPanel>("Body").Margin=chat?new Thickness(0):new Thickness(22,18,22,10);
+    Get<DockPanel>("Body").Background=chat?Brushes.White:Brushes.Transparent;
+    Get<StackPanel>("StatusBar").Margin=chat?new Thickness(24,0,24,2):new Thickness(0);
+    Label("Note").MaxHeight=chat?44:66;
+    if(!ready)Note("");
     foreach(string p in pages)Show(p+"Page",p==page);
     if(!ready)return;
     Note("");
     if(page=="Chat"){
       if(paired&&Outgoing&&current==""&&chosen.Count==0&&Field("Draft").Text=="")ClearChat();
-      await Run(()=>Refresh(paired&&Outgoing));
+      await Run(()=>Refresh(paired));
       if(Shown("Composer"))Field("Draft").Focus();
     }
     if(page=="Pair"&&paired&&!pairing&&!resumingPeer)await Run(Check);
     if(page=="Plugin"&&!diagnosing)await Run(()=>Inspect(false));
   }
   void Apply(dynamic state,bool update=false){
+    if(peerId!=(string)state.peerId){DropDrafts();ClearPictures();}
     paired=(string)state.peer!="";
     receiving=(bool)state.receiving;
     legacy=(bool)state.legacy;
@@ -264,12 +273,14 @@ namespace Lan {
     if(name=="paired"||name=="pairFailed"){
       bool ok=name=="paired";pairing=false;
       await Run(async()=>{
-        var state=await api.Call("state");Apply(state);
+        var state=await api.Call("state");
+        bool continued=peerId!=""&&peerId==(string)state.peerId;
+        Apply(state);
         if(!ok||!paired){
           Label("Match").Text="配对未完成，请重新查找。";
           Note("未建立新连接。请确认两台电脑的校验字样一致。",true);return;
         }
-        ClearChat();
+        if(!continued){chatKind="mirror";ClearChat();}
         Note("配对已保存，正在验证任务连接…");
         try{await Check();}
         catch(Exception ex){
@@ -286,12 +297,16 @@ namespace Lan {
       Show("Trust",!zipQuestion);Show("PairDirect",pairQuestion);
       Label("ConfirmTitle").Text=zipQuestion?"允许下载整个共享项目？":pairQuestion?"确认附近电脑":"收到远程任务";
       Label("ExplainTrust").Text=pairQuestion?"请核对校验字样。配对后操控端可读取本次配对记录和已发布文件。开启直连后，每次打开本窗口都允许它按上方权限使用本机 Codex 额度，无需再次确认。":"信任仅对当前会话有效，随时可恢复逐次确认。";
-      if(pairQuestion&&listedNames.Contains((string)data.name))
-        Label("ExplainTrust").Text="已有同名配对。继续会新增一条授权。若只想续连，请拒绝并在操控端点“一键续连”。\n"+Label("ExplainTrust").Text;
+      if(pairQuestion){
+        if((bool)data.restored)
+          Label("ExplainTrust").Text="已识别同一设备。允许配对后会恢复本项目的会话和已发布附件，旧连接将失效。请核对校验字样并重新选择权限。";
+        else if(listedNames.Contains((string)data.name))
+          Label("ExplainTrust").Text="名称相同，但没有匹配的已验证身份。本次会新建配对，原会话保持独立。请核对两端校验字样。";
+      }
       if(zipQuestion)Label("ExplainTrust").Text="即使已经信任此电脑，每次整包下载也需要单独批准。";
       Btn("Allow").Content=zipQuestion?"仅允许本次下载":pairQuestion?"逐次确认":"允许一次";
       Btn("Trust").Content=pairQuestion?"仅本次信任":"信任此会话";
-      Field("Prompt").Text=pairQuestion?data.name+"  ·  "+data.ip+"\n\n核对  "+data.match:data.prompt;
+      Field("Prompt").Text=pairQuestion?data.name+"  ·  "+data.ip+((string)data.deviceId==""?"":"\n设备码  "+data.deviceId)+"\n核对  "+data.match:data.prompt;
       Field("Prompt").ScrollToHome();
       Label("Scope").Text=zipQuestion?Field("Folder").Text:"GPT-6.3 Astra  ·  极高     "+Field("Folder").Text+((bool)data.write?"  ·  项目可写":"  ·  只读");
       SetActive(!pairQuestion);Show("Confirm",true);Enable("Rail",false);Enable("Body",false);

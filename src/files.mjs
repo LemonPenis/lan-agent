@@ -27,6 +27,23 @@ function openOutput(root, rel) {
     return {fd,stat};
   } catch(e) {fs.closeSync(fd);throw e;}
 }
+const previewable=f=>/\.(?:jpe?g|png|gif|bmp)$/i.test(f.name)&&
+  Number.isSafeInteger(f.size)&&f.size>0&&f.size<=64*1024*1024;
+function snapshot(fd,stat,keep=false){
+  const bytes=Buffer.alloc(keep?stat.size:Math.min(chunkSize,stat.size));
+  const sha=createHash('sha256');
+  for(let offset=0;offset<stat.size;){
+    const size=Math.min(bytes.length,stat.size-offset);
+    const n=fs.readSync(fd,bytes,0,size,offset);
+    if(n!==size)throw Error('图片读取中断。');
+    sha.update(bytes.subarray(0,n));
+    offset+=n;
+  }
+  const end=fs.fstatSync(fd);
+  if(end.nlink!==1||end.size!==stat.size||end.mtimeMs!==stat.mtimeMs||end.ctimeMs!==stat.ctimeMs)
+    throw Error('图片已改变。');
+  return {bytes:keep?bytes:undefined,digest:sha.digest('hex')};
+}
 // Only share explicitly reported artifacts, never all files from the project.
 export function publish(root,chat,text) {
   const files=[];
@@ -39,8 +56,10 @@ export function publish(root,chat,text) {
     if(files.some(f=>f.relative===relative)) continue;
     try {
       const {fd,stat}=openOutput(root,relative);
-      fs.closeSync(fd);
       const info={id:randomUUID(),name:path.basename(relative),relative,size:stat.size,mtime:stat.mtimeMs};
+      try{
+        if(previewable(info))info.digest=snapshot(fd,stat).digest;
+      }finally{fs.closeSync(fd);}
       files.push(info);
       for (const variant of [original,path.join(root,relative),relative])
         replacements.push([variant,'lanagent://'+chat.id+'/'+info.id]);
@@ -53,6 +72,47 @@ export function fileInfo(chat,id){
   const result=chat.messages.flatMap(m=>m.files||[]).find(f=>f.id===uuid(id));
   if(!result) throw Error('文件不属于当前会话');
   return result;
+}
+export function imageInfo(chat,id){
+  const f=chat&&fileInfo(chat,id);
+  if(!f||!previewable(f)||!chat.messages.some(m=>m.role==='agent'&&m.files?.includes(f)))
+    throw Error('未找到已发布的可预览图片。');
+  return f;
+}
+export function publishedImage(root,chat,id){
+  const f=imageInfo(chat,id);
+  const {fd,stat}=openOutput(root,f.relative);
+  try{
+    // Older publications only recorded size and modification time.
+    if(stat.size!==f.size||stat.mtimeMs!==f.mtime)throw Error('图片已改变。');
+    const result=snapshot(fd,stat,true);
+    if(f.digest!==undefined&&result.digest!==f.digest)throw Error('图片已改变。');
+    return result;
+  }finally{fs.closeSync(fd);}
+}
+// Local-only. Never accept a client-provided path or open an incomplete transfer.
+export function downloaded(dir,chatId,f){
+  try{
+    const dest=path.join(dir,'downloads',uuid(chatId),uuid(f.id));
+    const name=path.join(dest,safePart(f.name));
+    if(!fs.existsSync(name))return '';
+    verifyDir(dir);verifyDir(path.join(dir,'downloads'));
+    verifyDir(path.dirname(dest));verifyDir(dest);
+    const stat=fs.lstatSync(name);
+    return stat.isFile()&&stat.nlink===1&&stat.size===f.size&&fs.realpathSync.native(name)===name?name:'';
+  }catch{return '';}
+}
+export function localImage(dir,chat,id){
+  const file=imageInfo(chat,id),name=downloaded(dir,chat.id,file);
+  if(!name)throw Error('未找到已下载图片。');
+  const before=fs.lstatSync(name,{bigint:true});
+  const fd=fs.openSync(name,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
+  try{
+    const stat=fs.fstatSync(fd),opened=fs.fstatSync(fd,{bigint:true});
+    if(before.ino!==opened.ino||before.dev!==opened.dev||!stat.isFile()||stat.nlink!==1||stat.size!==file.size)
+      throw Error('本机副本已更改。');
+    return snapshot(fd,stat,true);
+  }finally{fs.closeSync(fd);}
 }
 export function readChunk(root, chat, id, offset) {
   const f=fileInfo(chat,id);

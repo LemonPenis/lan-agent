@@ -49,17 +49,10 @@
   <Style TargetType="TextBox"><Setter Property="BorderBrush" Value="#CFDAE3"/><Setter Property="Padding" Value="10,6"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="MinHeight" Value="37"/><Setter Property="Background" Value="#FCFDFE"/></Style>
   <Style TargetType="ComboBox"><Setter Property="Padding" Value="10,6"/><Setter Property="MinHeight" Value="37"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
   <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="MinHeight" Value="26"/><Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="6,4"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="#637E88"/></Style>
-  <Style x:Key="Segment" TargetType="RadioButton">
-   <Setter Property="Foreground" Value="#647C8D"/><Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-    <Border Name="SegmentBox" Background="Transparent" Padding="5,7" CornerRadius="6"><TextBlock Text="{TemplateBinding Content}" FontSize="13" HorizontalAlignment="Center"/></Border>
-    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="SegmentBox" Property="Background" Value="White"/><Setter Property="Foreground" Value="#086B60"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
  </Window.Resources>
  <Grid Background="#F7F9FC" KeyboardNavigation.TabNavigation="Cycle">
-  <Grid.ColumnDefinitions><ColumnDefinition Width="193"/><ColumnDefinition/></Grid.ColumnDefinitions>
-  <Border Background="White" BorderThickness="0,0,1,0" BorderBrush="#DFE6EB">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Border Name="StandardRail" Width="193" Background="White" BorderThickness="0,0,1,0" BorderBrush="#DFE6EB">
    <DockPanel Margin="15,25,15,19" Name="Rail">
     <StackPanel DockPanel.Dock="Top">
      <StackPanel Orientation="Horizontal" Margin="8,0,0,30">
@@ -67,7 +60,7 @@
        <Path Stroke="White" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"
         Data="M 4,12 L 1,12 1,1 15,1 15,5 M 9,8 L 22,8 22,19 9,19 Z M 1,17 L 5,17 5,8 9,8"/>
       </Border>
-      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.7.2"/></StackPanel>
+      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.7.3"/></StackPanel>
      </StackPanel>
      <RadioButton Name="NavGuide" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="快速开始"/>
      <RadioButton Name="NavHost" Style="{StaticResource Nav}" Tag="&#xE896;" Content="接收任务" IsChecked="True"/>
@@ -86,7 +79,7 @@
    </DockPanel>
   </Border>
   <DockPanel Name="Body" Grid.Column="1" Margin="22,18,22,10">
-   <StackPanel DockPanel.Dock="Bottom">
+   <StackPanel Name="StatusBar" DockPanel.Dock="Bottom">
     <ProgressBar Name="Busy" Visibility="Collapsed" Height="3" Foreground="#087568" IsIndeterminate="True" Margin="0,5"/>
     <TextBlock Name="Note" Style="{StaticResource Small}" MaxHeight="66" TextTrimming="CharacterEllipsis" Margin="0,6,0,0" Text="正在启动…"/>
    </StackPanel>
@@ -250,51 +243,51 @@
       </DockPanel>
      </StackPanel></Border>
     </StackPanel></ScrollViewer>
-    <DockPanel Name="ChatPage" Visibility="Collapsed">
-     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,15">
-      <Button DockPanel.Dock="Right" Name="New" Style="{StaticResource Primary}" Content="＋  新会话" Margin="10,0,0,0"/>
-      <Button DockPanel.Dock="Right" Name="Sync" Padding="12,7"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="同步"/></StackPanel></Button>
-      <Button DockPanel.Dock="Right" Name="ProjectZip" Padding="12,7" Margin="0,0,10,0" ToolTip="请求被控端将整个共享项目打包，保存到本机"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE896;" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="下载项目 ZIP"/></StackPanel></Button>
-      <Button DockPanel.Dock="Right" Name="Reveal" Content="下载目录" Margin="0,0,8,0" Visibility="Collapsed"/>
-      <TextBlock Style="{StaticResource H1}" Text="会话与文件" VerticalAlignment="Center"/>
-     </DockPanel>
-     <Border DockPanel.Dock="Top" Name="ResumeBanner" Background="#E8F2F0" Margin="0,0,0,10" CornerRadius="9" Padding="14,9" Visibility="Collapsed">
-      <DockPanel>
-       <Button DockPanel.Dock="Right" Name="ChatReconnect" Style="{StaticResource Primary}" Content="一键续连" Margin="12,0,0,0"/>
-       <TextBlock Name="ResumeText" Foreground="#215B55" VerticalAlignment="Center" TextWrapping="Wrap"/>
-      </DockPanel>
-     </Border>
-     <Border Style="{StaticResource Card}" Padding="0" Margin="0">
-      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-       <Border Name="HistoryPanel" Width="214" Background="#F6F9FA" CornerRadius="12,0,0,12" BorderBrush="#E3EBEE" BorderThickness="0,0,1,0">
-        <DockPanel Margin="10,13,10,9">
-         <ComboBox Visibility="Collapsed" Name="Kind" SelectedIndex="0"><ComboBoxItem Content="我发送的任务"/><ComboBoxItem Content="本机接收的任务"/></ComboBox>
-         <Border DockPanel.Dock="Top" CornerRadius="8" Background="#E7EEF1" Padding="3" Margin="2,0,2,14">
-          <UniformGrid Columns="2">
-           <RadioButton Name="Outbox" Style="{StaticResource Segment}" Content="我发送的" IsChecked="True" ToolTip="我发送的任务"/>
-           <RadioButton Name="Inbox" Style="{StaticResource Segment}" Content="本机接收" ToolTip="本机接收的任务"/>
-          </UniformGrid>
-         </Border>
-         <Grid DockPanel.Dock="Top" Margin="2,0,2,14">
-          <Border CornerRadius="7" Background="White" BorderBrush="#DCE6EA" BorderThickness="1">
-           <DockPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="#738798" VerticalAlignment="Center" Margin="10,0,0,0"/>
-            <TextBox Name="Search" MinHeight="32" MaxLength="100" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" Padding="7,2"/>
+    <DockPanel Name="ChatPage" Visibility="Collapsed" Background="White">
+     <Border DockPanel.Dock="Left" Name="HistoryPanel" Width="247" Background="#F6F8F9" BorderBrush="#E6EBEE" BorderThickness="0,0,1,0">
+        <DockPanel Margin="13,15,13,10">
+         <DockPanel DockPanel.Dock="Top" Margin="7,2,4,17">
+          <Button DockPanel.Dock="Right" Name="ChatSettings" FontFamily="Segoe MDL2 Assets" FontSize="17" Style="{StaticResource Quiet}" Content="&#xE713;" ToolTip="快速开始与设置"/>
+          <Border CornerRadius="9" Width="31" Height="31" Background="#087568">
+           <Path Stroke="White" StrokeThickness="1.7" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M 3,10 L 1,10 1,1 13,1 13,5 M 7,7 L 19,7 19,16 7,16 Z M 1,14 L 4,14 4,8 7,8"/>
+          </Border>
+          <StackPanel Orientation="Horizontal" Margin="9,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" VerticalAlignment="Center" FontSize="17"/><TextBlock FontSize="11" Foreground="#70858D" VerticalAlignment="Center" Margin="7,3,0,0" Text="0.7.3"/></StackPanel>
+         </DockPanel>
+         <Button DockPanel.Dock="Top" Name="New" Style="{StaticResource Primary}" Content="＋  新会话" Margin="2,0,2,9" ToolTip="开始新的远程会话  Ctrl + N"/>
+         <Grid DockPanel.Dock="Top" Margin="2,0,2,15">
+          <Border CornerRadius="8" Background="White" BorderBrush="#DFE5E9" BorderThickness="1">
+           <DockPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="#738798" VerticalAlignment="Center" Margin="11,0,0,0"/>
+            <TextBox Name="Search" MinHeight="34" MaxLength="100" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" Padding="7,2" ToolTip="按标题或设备名查找  Ctrl + K"/>
            </DockPanel>
           </Border>
-          <TextBlock IsHitTestVisible="False" Text="搜索会话" VerticalAlignment="Center" Margin="36,0,0,0" FontSize="13" Foreground="#8295A4">
+          <TextBlock IsHitTestVisible="False" Text="搜索会话或设备" VerticalAlignment="Center" Margin="36,0,0,0" FontSize="13" Foreground="#778890">
            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=Search}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
           </TextBlock>
          </Grid>
-         <TextBlock DockPanel.Dock="Top" Text="最近会话" Foreground="#667E8C" FontWeight="SemiBold" FontSize="12" Margin="9,0,0,7"/>
-         <StackPanel DockPanel.Dock="Bottom" Margin="3,8,3,0">
-          <CheckBox Name="Auto" Margin="6,0,0,8" Content="自动同步全部会话" Foreground="#526B79" FontSize="12"/>
-          <Button Name="OpenRecords" Content="打开记录目录" MinHeight="30" Padding="8,5" FontSize="12"/>
-         </StackPanel>
+         <DockPanel DockPanel.Dock="Top" Margin="9,0,3,5">
+          <Button DockPanel.Dock="Right" Name="ChatFilter" Style="{StaticResource Quiet}" ToolTip="筛选会话">
+           <StackPanel Orientation="Horizontal"><TextBlock Name="FilterText" Text="全部" FontSize="12"/><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70D;" FontSize="10" Margin="5,0,0,0" VerticalAlignment="Center"/></StackPanel>
+          </Button>
+          <TextBlock Text="最近会话" Foreground="#627782" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+         </DockPanel>
+         <Border DockPanel.Dock="Bottom" Margin="3,8,3,0" BorderBrush="#DDE5E8" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+          <StackPanel>
+           <UniformGrid Columns="2" Margin="0,0,0,6">
+            <Button Name="ChatPair" Style="{StaticResource Quiet}" ToolTip="连接电脑" ><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE968;" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock Text="连接电脑"/></StackPanel></Button>
+            <Button Name="ChatHost" Style="{StaticResource Quiet}" ToolTip="接收任务" ><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE896;" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock Text="接收任务"/></StackPanel></Button>
+           </UniformGrid>
+           <DockPanel>
+            <Button DockPanel.Dock="Right" Name="ChatTools" Style="{StaticResource Quiet}" FontFamily="Segoe MDL2 Assets" FontSize="18" Content="&#xE712;" ToolTip="插件管理、导出日志和一键更新" />
+            <Border VerticalAlignment="Center" Width="29" Height="29" CornerRadius="15" Background="#DCEEEA"><TextBlock Text="&#xE7F8;" FontFamily="Segoe MDL2 Assets" Foreground="#087568" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+            <StackPanel Margin="9,0,3,0"><TextBlock Name="ChatMachine" Text="本机" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/><TextBlock Name="ChatBadge" FontSize="11" Foreground="#63818A" TextTrimming="CharacterEllipsis" Text="未连接"/></StackPanel>
+           </DockPanel>
+          </StackPanel>
+         </Border>
          <Grid><ListBox Name="Chats" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
           <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
            <Setter Property="Cursor" Value="Hand"/>
            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-            <Border Name="Entry" Padding="10,10" Margin="0,1" CornerRadius="8" Background="Transparent"><ContentPresenter/></Border>
+            <Border Name="Entry" Padding="11,9" Margin="0,1" CornerRadius="8" Background="Transparent"><ContentPresenter/></Border>
             <ControlTemplate.Triggers>
              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Entry" Property="Background" Value="#EAF0F3"/></Trigger>
              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Entry" Property="Background" Value="#DCEFEA"/></Trigger>
@@ -306,35 +299,49 @@
          </Grid>
         </DockPanel>
        </Border>
-       <DockPanel Grid.Column="1" Name="Conversation" Background="Transparent" AllowDrop="True">
-        <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="#EBEFF1" Padding="14,10,18,10">
+       <DockPanel Name="Conversation" Background="White" AllowDrop="True">
+        <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="#EDF0F2" Padding="13,11,16,11">
          <DockPanel>
-          <Button Name="ToggleHistory" Style="{StaticResource Quiet}" Content="&#xE700;" FontFamily="Segoe MDL2 Assets" ToolTip="显示或收起会话列表" Margin="0,0,9,0"/>
-          <Button Name="CancelRemote" DockPanel.Dock="Right" Padding="10,4" MinHeight="28" FontSize="12" Foreground="#A83932" Content="停止" Visibility="Collapsed"/>
-          <Border DockPanel.Dock="Right" CornerRadius="9" Background="#EFF7F4" VerticalAlignment="Center" Padding="9,4" Margin="8,0">
-           <TextBlock Name="ChatState" Foreground="#177865" FontSize="12" Text="直连对话"/>
-          </Border>
-          <TextBlock Name="ChatTitle" Text="新会话" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          <Button Name="ToggleHistory" Style="{StaticResource Quiet}" FontSize="17" Content="&#xE700;" FontFamily="Segoe MDL2 Assets" ToolTip="显示或收起会话列表" Margin="0,0,10,0"/>
+          <Button Name="ChatMore" DockPanel.Dock="Right" Style="{StaticResource Quiet}" FontSize="19" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" ToolTip="打开记录目录与同步选项"/>
+          <Button DockPanel.Dock="Right" Name="Sync" Style="{StaticResource Quiet}" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE72C;" Padding="10,7" ToolTip="同步会话"/>
+          <Button DockPanel.Dock="Right" Name="ProjectZip" Style="{StaticResource Quiet}" Margin="0,0,5,0" ToolTip="申请下载整个共享项目，需要被控端批准"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE896;" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock Text="项目 ZIP"/></StackPanel></Button>
+          <Button DockPanel.Dock="Right" Name="Reveal" Style="{StaticResource Quiet}" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE8B7;" ToolTip="打开下载目录" Visibility="Collapsed"/>
+          <Button Name="CancelRemote" DockPanel.Dock="Right" Padding="10,4" MinHeight="28" FontSize="12" Foreground="#A83932" Content="停止" Visibility="Collapsed" Margin="0,0,6,0"/>
+          <StackPanel VerticalAlignment="Center">
+           <TextBlock Name="ChatTitle" Text="新会话" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+           <TextBlock Name="ChatState" Foreground="#608078" FontSize="12" Text="直连对话" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
          </DockPanel>
         </Border>
-        <StackPanel Name="Composer" DockPanel.Dock="Bottom" Margin="19,10,19,16">
-         <Border Name="WriteBox" BorderBrush="#B6D3CE" BorderThickness="1" CornerRadius="15" Padding="12,10,12,10" Background="#FCFEFE">
+        <Border DockPanel.Dock="Top" Name="ResumeBanner" Background="#E8F2F0" Margin="18,10,18,0" CornerRadius="9" Padding="14,9" Visibility="Collapsed">
+         <DockPanel>
+          <Button DockPanel.Dock="Right" Name="ChatReconnect" Style="{StaticResource Primary}" Content="一键续连" Margin="12,0,0,0"/>
+          <TextBlock Name="ResumeText" Foreground="#215B55" VerticalAlignment="Center" TextWrapping="Wrap"/>
+         </DockPanel>
+        </Border>
+        <StackPanel Name="Composer" DockPanel.Dock="Bottom" Margin="26,8,26,16" MaxWidth="800">
+         <Border Name="WriteBox" BorderBrush="#B6D3CE" BorderThickness="1" CornerRadius="20" Padding="15,11,15,11" Background="White">
           <StackPanel>
            <ScrollViewer Name="Strip" Visibility="Collapsed" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,5"><StackPanel Name="Attachments" Orientation="Horizontal"/></ScrollViewer>
            <StackPanel Name="MediaChoice" Visibility="Collapsed" Margin="3,2,0,7">
-            <CheckBox Name="Originals" Visibility="Collapsed" FontWeight="SemiBold" Foreground="#13695D" FontSize="13" Content="保存原件到被控端" ToolTip="授权后，原件和文件元数据会保留在被控端共享项目 LAN-Input 中。"/>
+            <WrapPanel>
+             <CheckBox Name="Originals" FontWeight="SemiBold" Foreground="#13695D" FontSize="13" Content="图片原件" ToolTip="图片默认发送原件。取消勾选只发预览。" Margin="0,0,18,0"/>
+             <CheckBox Name="VideoOriginals" FontWeight="SemiBold" Foreground="#13695D" FontSize="13" Content="视频原件" ToolTip="视频默认只发送采样画面。"/>
+            </WrapPanel>
             <TextBlock Name="MediaHint" Style="{StaticResource Small}" Margin="0,4,0,0" TextWrapping="Wrap"/>
            </StackPanel>
            <Grid>
-            <TextBox Name="Draft" MinHeight="48" MaxHeight="120" Padding="3,2" BorderThickness="0" FontSize="15" AcceptsReturn="True" VerticalContentAlignment="Top" TextWrapping="Wrap" Background="Transparent" VerticalScrollBarVisibility="Auto" MaxLength="32000"/>
+            <TextBox Name="Draft" FontFamily="Microsoft YaHei UI, Segoe UI Emoji, Segoe UI Symbol" MinHeight="43" MaxHeight="157" Padding="3,2" BorderThickness="0" FontSize="15" AcceptsReturn="True" VerticalContentAlignment="Top" TextWrapping="Wrap" Background="Transparent" VerticalScrollBarVisibility="Auto" MaxLength="32000"/>
             <TextBlock Name="Hint" Foreground="#83969D" FontSize="14" TextWrapping="Wrap" Text="给被控端 Codex 发消息，也可粘贴图片或拖入视频…" Margin="6,3,5,0" IsHitTestVisible="False"/>
            </Grid>
            <DockPanel Margin="0,5,0,0">
             <Button Name="Attach" ToolTip="添加图片或视频，支持拖放和 Ctrl + V" Padding="8,5" MinHeight="31" Background="#F0F5F6" BorderBrush="#E4ECEF">
              <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE723;" VerticalAlignment="Center"/><TextBlock Text="附件" FontSize="12" Margin="5,0,0,0"/></StackPanel>
             </Button>
-            <Button DockPanel.Dock="Right" Name="Send" Style="{StaticResource Primary}" ToolTip="发送 (Ctrl + Enter)" Padding="12,6" MinHeight="32"><StackPanel Orientation="Horizontal"><TextBlock Text="发送" FontSize="13"/><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74A;" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"/></StackPanel></Button>
-            <TextBlock Name="Shortcut" DockPanel.Dock="Right" VerticalAlignment="Center" Text="Ctrl + Enter" Margin="8,0,12,0" FontSize="11" Foreground="#718793"/>
+            <Button Name="EmojiPicker" Content="&#xE899;" FontFamily="Segoe MDL2 Assets" FontSize="18" Margin="5,0,0,0" Style="{StaticResource Quiet}" Padding="7,5" ToolTip="插入表情，更多表情可按 Win + ."/>
+            <Button DockPanel.Dock="Right" Name="Send" Style="{StaticResource Primary}" ToolTip="Enter 发送 · Shift + Enter 换行" Padding="12,6" MinHeight="32"><StackPanel Orientation="Horizontal"><TextBlock Text="发送" FontSize="13"/><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74A;" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"/></StackPanel></Button>
+            <TextBlock Name="Shortcut" DockPanel.Dock="Right" VerticalAlignment="Center" Text="Shift + Enter 换行" Margin="8,0,12,0" FontSize="11" Foreground="#718793"/>
             <TextBlock Text="GPT-6.3 Astra  ·  极高" Name="Direct" FontSize="12" Foreground="#607A84" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
 
            </DockPanel>
@@ -349,10 +356,11 @@
          <DockPanel><Button Name="Pause" Content="暂停" DockPanel.Dock="Right"/><TextBlock Name="FileProgress" VerticalAlignment="Center" Text="正在下载…"/></DockPanel>
          <ProgressBar Name="Bar" Height="5" Margin="0,6" Foreground="#087568"/>
         </StackPanel>
-        <ScrollViewer Name="Timeline" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><StackPanel Name="Messages" Margin="23,10,20,7"/></ScrollViewer>
+        <Grid>
+         <ScrollViewer Name="Timeline" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><StackPanel Name="Messages" MaxWidth="770" Margin="35,16,29,14"/></ScrollViewer>
+         <Button Name="Jump" Visibility="Collapsed" ToolTip="回到最新消息" VerticalAlignment="Bottom" HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE74B;" Padding="10,7" MinHeight="32" Margin="0,0,0,5"/>
+        </Grid>
        </DockPanel>
-      </Grid>
-     </Border>
     </DockPanel>
     <ScrollViewer Name="PluginPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel>
      <TextBlock Style="{StaticResource H1}" Text="插件管理"/>

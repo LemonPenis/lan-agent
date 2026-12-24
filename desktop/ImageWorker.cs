@@ -12,19 +12,21 @@ namespace Lan {
  // A single job in a separate process. No filenames, commands or URLs are
  // accepted. Keep the output in memory until the entire image is valid.
  internal static class ImageWorker {
-  const int MaxBytes=64*1024*1024,MaxHeader=65536,MaxPreview=1120000;
+  const int MaxBytes=64*1024*1024,MaxHeader=65536,MaxPreview=1120000,MaxThumbnail=600*1024;
   const int InvalidCommand=2,InputSize=3,InvalidImage=4,Dimensions=5,
     EmptyMask=6,EncodingFailed=7,OutputFailed=8,InternalError=9;
 
-  static List<PointF[]> Command(byte[] bytes){
+  static List<PointF[]> Command(byte[] bytes,out bool thumbnail){
+    thumbnail=false;
     string json=new System.Text.UTF8Encoding(false,true).GetString(bytes);
-    // Neither the two keys nor any valid value needs escaping or a type hint.
+    // No command or valid value needs escaping or a type hint.
     if(json.IndexOf('\\')>=0||json.IndexOf('_')>=0)throw new FormatException();
     var parser=new JavaScriptSerializer{MaxJsonLength=MaxHeader,RecursionLimit=8};
     var cmd=parser.DeserializeObject(json) as IDictionary<string,object>;
     if(cmd==null||cmd.Count!=1)throw new FormatException();
     object value;
     if(cmd.TryGetValue("preview",out value)&&true.Equals(value))return null;
+    if(cmd.TryGetValue("thumbnail",out value)&&true.Equals(value)){thumbnail=true;return null;}
     if(!cmd.TryGetValue("polygons",out value))throw new FormatException();
     var shapes=value as IList;
     if(shapes==null||shapes.Count<1||shapes.Count>64)throw new FormatException();
@@ -117,24 +119,30 @@ namespace Lan {
     return null;
   }
 
-  static bool Preview(Image original,MemoryStream output){
-    ImageCodecInfo codec=Array.Find(ImageCodecInfo.GetImageEncoders(),c=>c.FormatID==ImageFormat.Jpeg.Guid);
-    if(codec==null)return false;
-    for(int side=1920;side>=64;side=side*3/4){
+  static bool Preview(Image original,MemoryStream output,bool thumbnail){
+    ImageCodecInfo codec=thumbnail?null:Array.Find(ImageCodecInfo.GetImageEncoders(),c=>c.FormatID==ImageFormat.Jpeg.Guid);
+    if(!thumbnail&&codec==null)return false;
+    for(int side=thumbnail?720:1920;side>=64;side=side*3/4){
       double scale=Math.Min(1.0,(double)side/Math.Max(original.Width,original.Height));
       int w=Math.Max(1,(int)Math.Round(original.Width*scale)),h=Math.Max(1,(int)Math.Round(original.Height*scale));
-      using(var image=new Bitmap(w,h,PixelFormat.Format24bppRgb)){
+      using(var image=new Bitmap(w,h,thumbnail?PixelFormat.Format32bppArgb:PixelFormat.Format24bppRgb)){
         using(var g=Graphics.FromImage(image))
         using(var attr=new ImageAttributes()){
-          g.Clear(Color.White);
+          if(thumbnail)g.CompositingMode=CompositingMode.SourceCopy;
+          else g.Clear(Color.White);
           g.InterpolationMode=InterpolationMode.HighQualityBicubic;
           g.PixelOffsetMode=PixelOffsetMode.Half;
           attr.SetWrapMode(WrapMode.TileFlipXY);
           g.DrawImage(original,new Rectangle(0,0,w,h),0,0,original.Width,original.Height,GraphicsUnit.Pixel,attr);
         }
+        output.SetLength(0);output.Position=0;
+        if(thumbnail){
+          image.Save(output,ImageFormat.Png);
+          if(output.Length<=MaxThumbnail)return true;
+          continue;
+        }
         using(var args=new EncoderParameters(1)){
           args.Param[0]=new EncoderParameter(Encoder.Quality,90L);
-          output.SetLength(0);output.Position=0;
           image.Save(output,codec,args);
           if(output.Length<=MaxPreview)return true;
         }
@@ -191,7 +199,8 @@ namespace Lan {
         if(length<1||length>MaxHeader)return InvalidCommand;
         var json=reader.ReadBytes(length);
         if(json.Length!=length)return InvalidCommand;
-        var shapes=Command(json);
+        bool thumbnail;
+        var shapes=Command(json,out thumbnail);
         stage=InputSize;
         var block=new byte[65536];
         int count;
@@ -215,7 +224,7 @@ namespace Lan {
           output.SetLength(0);
           stage=EncodingFailed;
           if(shapes==null){
-            if(!Preview(original,output))return EncodingFailed;
+            if(!Preview(original,output,thumbnail))return EncodingFailed;
           }else{
             stage=EmptyMask;
             using(var cutout=new Bitmap(w,h,PixelFormat.Format32bppArgb))

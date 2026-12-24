@@ -47,7 +47,10 @@ namespace Lan {
     Show("PausePeer",paired&&!peerPaused);
     Show("GoChat",!peerPaused);
     Label("ResumeText").Text=peerPaused?"已暂时断开，会话和草稿已保留。":"连接中断，正在自动重试。不会重新发送任务。";
-    if(wasPaused!=peerPaused||wasLost!=peerLost)UpdateComposer();
+    if(online)mediaReadOnly=(string)status.mode!="workspace-write";
+    else if(!paired)mediaReadOnly=false;
+    if(wasPaused!=peerPaused||wasLost!=peerLost)UpdateComposer();else UpdateMediaChoice();
+    if(online&&!peerPaused&&(wasPaused||wasLost))QueueGallery();
     string badge,details;
     if(!paired){badge="尚未配对";details="请先连接被控端。";}
     else if(peerPaused){badge="会话已暂停";details="本窗口已暂时断开。点击“一键续连”恢复会话。";}
@@ -59,6 +62,7 @@ namespace Lan {
       details=(string)status.reason+" 已保留配对，后台会自动重试。";
     }else{badge="正在检查连接";details="已保存配对，正在核对被控端连接。";}
     Label("PeerInfo").Text=details;
+    Label("ChatBadge").Text=paired?"●  "+badge:receiving?"●  本机接收中":"●  尚未连接";
     Label("PeerBadge").Text="●  "+badge;
     Label("PeerBadge").Foreground=ColorOf(online&&!peerPaused?"#087568":"#637889");
   }

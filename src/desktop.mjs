@@ -9,15 +9,17 @@ import {Diagnostics} from './diagnostics.mjs';
 import {Connection} from './connection.mjs';
 import { Client, peerFolder } from './client.mjs';
 import {inputDirectory} from './images.mjs';
+import {previewImage} from './thumbnail.mjs';
 import {downloadProject} from './archive.mjs';
 import {stageUpdate,applyUpdate,acknowledge} from './update.mjs';
 import {authorized,folderId,permission,restoreAddress} from './direct.mjs';
 import {Receivers} from './receivers.mjs';
+import {identity,displayId} from './identity.mjs';
 import {devices,displayName,localName,rename,primary,presence,writeDevices} from './devices.mjs';
 import { AppServer } from './codex.mjs';
 import { localIP,request, serve, addresses, newKey, pairingCode, parsePair } from './net.mjs';
 import {sampleVideo} from './video.mjs';
-import { download } from './files.mjs';
+import { download,downloaded,fileInfo } from './files.mjs';
 import { PairClient,advertise } from './pair.mjs';
 
 function project(input,home) {
@@ -61,6 +63,7 @@ export class Desktop {
     };
     this.options=options;
     this.name=localName(home);
+    this.identity=identity(home);
     this.jobs=new Map();
     this.live=new Map();
     this.pairClient=new PairClient(home,this.event);
@@ -85,9 +88,10 @@ export class Desktop {
       ips:(this.options.addresses||addresses)(),root:receiver?.root||previous?.root||'',
       ip:receiver?.scope.ip||previous?.ip||'',legacy:!!previous&&!previous.scoped,hasController:!!previous?.paired,trusted:!!receiver?.trusted,temporary:!!receiver?.temporary,
       name:this.name,node:process.versions.node,peerName:peer?.name||'',controllers,connection:this.connection.snapshot(peer),pairing:!!this.pairClient.socket,
+      deviceId:displayId(this.identity.device),peerDeviceId:displayId(peer?.device),
       direct,controller:previous?.controller||'',discovering:!!this.offer,
       receiving:!!receiver,write:receiver?receiver.write:direct&&previous.direct.write,
-      peer:peer?.ip||'',peerId:peer?path.basename(peerFolder(this.home,'mirror',peer.key)):'',
+      peer:peer?.ip||'',peerId:peer?path.basename(peerFolder(this.home,'mirror',peer)):'',
       plugin:plugin?.version||'',task:this.active?.id||''
     };
   }
@@ -162,14 +166,17 @@ export class Desktop {
     const r=this.receiver;
     if(!r||this.active||this.pending)throw Error('请先开始接收并等待当前任务结束。');
     if(!add&&r.records.length)throw Error('已有可信设备。请点“添加操控端”。');
-    if(r.records.length>=32)throw Error('当前项目最多保存 32 台操控端，请先移除不用的电脑。');
     if(this.inviting)return false;
     this.offer?.close();
     this.inviting=true;
     try{
-      this.offer=await advertise(r.scope.ip,({name,ip,match,signal,multi})=>new Promise(resolve=>{
+      this.offer=await advertise(r.scope.ip,({name,ip,match,signal,multi,device})=>new Promise(resolve=>{
         if(this.receiver!==r||this.pending||this.active)return resolve(null);
         if(r.records.length&&!multi){this.event('warning',{message:'添加其他操控端要求其升级到 0.7.0。'});return resolve(null);}
+        if(r.records.length>=32&&!r.recognized(device)){
+          this.event('warning',{message:'当前项目最多保存 32 台操控端，请先移除不用的电脑。'});return resolve(null);
+        }
+        const restored=!!(r.recognized(device)||r.history(device)?.archive);
         const token=randomUUID();
         const abort=()=>finish('deny');
         const finish=choice=>{
@@ -177,7 +184,7 @@ export class Desktop {
           this.pairPending=null;
           this.event('dismiss',{token});
           if(!['once','session','direct'].includes(choice)||this.receiver!==r||signal.aborted)return resolve(null);
-          try{resolve(r.enroll(name,ip,choice));}
+          try{resolve(r.enroll(name,ip,choice,device));}
           catch(e){
             this.event('warning',{message:'无法保存配对，请检查项目目录和本机配置。'});
             resolve(null);
@@ -185,8 +192,8 @@ export class Desktop {
         };
         this.pairPending={token,finish};
         signal.addEventListener('abort',abort,{once:true});
-        this.event('pairConfirm',{name,ip,match,token,write:r.write});
-      }),()=>{this.offer=null;this.event('inviteEnd',{});},{...this.options.pairOptions,name:()=>this.name});
+        this.event('pairConfirm',{name,ip,match,token,write:r.write,deviceId:displayId(device),restored});
+      }),()=>{this.offer=null;this.event('inviteEnd',{});},{...this.options.pairOptions,name:()=>this.name,identity:this.identity});
       if(this.receiver!==r)this.offer.close();
       return true;
     }finally{this.inviting=false;}
@@ -255,7 +262,7 @@ export class Desktop {
           reading=true;
           try{
             const msgs=await watcher.visibleHistory(root,share);
-            if(this.receiver===state)host.exportNative(share,msgs);
+            if(this.receiver===state)state.host.exportNative(share,msgs);
           }catch{if(this.receiver===state)this.event('warning',{message:'原生会话更新失败，请检查原生会话与项目。'});}
           finally{reading=false;}
         },10000);
@@ -288,8 +295,8 @@ export class Desktop {
     if(!['inbox','mirror'].includes(kind))throw Error('未知记录类型');
     const p=path.join(this.home,kind);
     const current=kind==='inbox'?config(this.home,'host'):this.peer;
-    const keys=kind==='inbox'&&current?.paired?devices(current).map(row=>row.key):current?[current.key]:[];
-    const active=keys.map(key=>peerFolder(this.home,kind,key));
+    const peers=kind==='inbox'&&current?.paired?devices(current):current?[current]:[];
+    const active=peers.map(peer=>peerFolder(this.home,kind,peer));
     if(!fs.existsSync(p))return [];
     return fs.readdirSync(p,{withFileTypes:true}).filter(e=>e.isDirectory()&&/^[a-f0-9]{20}$/.test(e.name))
       .map(e=>path.join(p,e.name)).filter(d=>fs.existsSync(path.join(d,'history.sqlite')))
@@ -302,9 +309,13 @@ export class Desktop {
     try{return fn(db,folder);}finally{db.close();}
   }
   list(kind){
-    const sources=new Map(kind==='inbox'?devices(config(this.home,'host')).map(c=>[path.basename(peerFolder(this.home,kind,c.key)),c.name]):[]);
-    return this.folders(kind).flatMap(({archive})=>this.local(kind,archive,(db,{current})=>
-      db.list().map(item=>({...item,archive,current,source:sources.get(archive)||''})))).sort((a,b)=>b.updated.localeCompare(a.updated));
+    const sources=new Map(kind==='inbox'?devices(config(this.home,'host')).map(c=>[path.basename(peerFolder(this.home,kind,c)),c.name]):[]);
+    // The combined rail asks for both directions. Enumerate each folder once.
+    return this.folders(kind).flatMap(({dir,archive,current})=>{
+      const db=new Store(dir);
+      try{return db.list().map(item=>({...item,archive,current,source:sources.get(archive)||''}));}
+      finally{db.close();}
+    }).sort((a,b)=>b.updated.localeCompare(a.updated));
   }
   async handle(op,p={}){
     const start=Date.now();
@@ -441,6 +452,13 @@ export class Desktop {
         return c.syncAll();
       });
       case 'list':return this.list(p.kind);
+      case 'previewImage':return previewImage(this,p);
+      case 'downloadDirectory':return this.local('mirror',p.archive,db=>{
+        const chat=db.read(uuid(p.id)),file=fileInfo(chat,p.file);
+        const target=downloaded(db.dir,chat.id,file);
+        if(!target)throw Error('本机文件已移走，请重新打开会话。');
+        return path.dirname(target);
+      });
       case 'inputDirectory':return this.local('inbox',p.archive,(db,{current})=>{
         if(!current||!this.receiver)throw Error('请在当前项目接收期间查看原件。');
         const msg=db.read(uuid(p.id))?.messages.find(m=>m.role==='system'&&m.inputFolder===p.folder);
@@ -452,7 +470,9 @@ export class Desktop {
         if(!chat)throw Error('记录不存在。');
         return {id:chat.id,status:chat.status,updated:chat.updated,current,
           partial:current&&chat.status==='running'?(p.kind==='mirror'?this.live.get(chat.id):this.active?.id===chat.id&&this.receiver?.activeClient?.db.dir===db.dir?this.active.partial:'')||'':'',
-          messages:chat.messages.map(({role,text,files,media,at,inputFolder})=>({role,text,at,inputFolder:p.kind==='inbox'&&current?inputFolder||'':'',media:media||[],files:(files||[]).map(({id,name,size})=>({id,name,size}))}))};
+          messages:chat.messages.map(({role,text,files,media,at,inputFolder})=>({role,text,at,
+            inputFolder:p.kind==='inbox'&&current?inputFolder||'':'',media:media||[],
+            files:(files||[]).map(f=>({id:f.id,name:f.name,size:f.size,local:p.kind==='mirror'&&!!downloaded(db.dir,chat.id,f)}))}))};
       });
       case 'ask':
       case 'cancelRemote':
@@ -469,7 +489,7 @@ export class Desktop {
             try{
               if(p.media?.length)this.log.record(p.originals?'sendOriginal':'sendPreview');
               return await c.action('remote_ask',{prompt:p.prompt,id:p.id||undefined,wait:0,
-                media:p.media,originals:p.originals,sources:p.sources,signal:controller.signal,
+                media:p.media,originals:p.originals,saveKind:p.saveKind,sources:p.sources,signal:controller.signal,
                 progress:(bytes,size,waiting)=>this.event('upload',{bytes,size,waiting})});
             }finally{this.sending=null;}
           }

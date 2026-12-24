@@ -110,42 +110,33 @@ namespace Lan {
     }
     bool any=chosen.Count>0;
     Show("MediaChoice",any);
-    Show("Strip",any);Show("Originals",any);Show("Direct",!any);
-    Label("ChatTitle").ToolTip="被控端 Codex · GPT-6.3 Astra · 极高";
-    if(!any)Get<CheckBox>("Originals").IsChecked=false;
+    bool images=chosen.Any(x=>x.item.kind=="image"),videos=chosen.Any(x=>x.item.kind=="video");
+    Show("Strip",any);Show("Direct",!any);
+    if(!images)Get<CheckBox>("Originals").IsChecked=true;
+    if(!videos)Get<CheckBox>("VideoOriginals").IsChecked=false;
     UpdateMediaChoice();
-    Label("Hint").Text=any?"想让 Codex 关注哪些细节？":"给被控端 Codex 发消息，也可粘贴图片或拖入视频…";
+    Label("Hint").Text=any?"想让 Codex 关注哪些细节？":"给被控端 Codex 发消息，或粘贴图片、拖入文件…";
   }
+  bool mediaReadOnly;
   void UpdateMediaChoice(){
-    bool images=chosen.Any(x=>x.item.kind=="image");
-    Label("MediaHint").Text=IsChecked("Originals")?"原件保存在共享项目 LAN-Input，其他获准设备也可读取。":
-      images?"抠图或重启后续聊需要保存原件。也可只发送预览。":"仅发送视频采样画面，不保留原视频。";
+    Show("Originals",!mediaReadOnly&&chosen.Any(x=>x.item.kind=="image"));
+    Show("VideoOriginals",!mediaReadOnly&&chosen.Any(x=>x.item.kind=="video"));
+    bool saved=Shown("Originals")&&IsChecked("Originals")||Shown("VideoOriginals")&&IsChecked("VideoOriginals");
+    Enable("Originals",!mediaReadOnly&&!preparing&&!sending);
+    Enable("VideoOriginals",!mediaReadOnly&&!preparing&&!sending);
+    Label("MediaHint").Text=mediaReadOnly?"被控端只读，本次仅发送预览，不保存原件。":
+      saved?"勾选的原件及元数据会保存到共享项目 LAN-Input，其他获准设备也可读取。":
+      "仅发送预览。抠图或重启后继续处理图片需要原件。";
   }
-  bool? ChooseStorage(bool writable){
-    bool? save=null;
-    var card=new StackPanel{Margin=new Thickness(24)};
-    var dialog=new Window{Owner=win,Title="发送附件",Width=490,SizeToContent=SizeToContent.Height,
-      WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
-      FontFamily=win.FontFamily,Background=Brushes.White,Content=card,ShowInTaskbar=false};
-    var title=Text(writable?"要将原件保存到被控端吗？":"被控端当前只读",19,"#182C3A");
-    title.FontWeight=FontWeights.SemiBold;card.Children.Add(title);
-    string subject=chosen.Any(x=>x.item.kind=="video")?"本次全部附件（含视频）":"图片原件";
-    var detail=Text(writable?"抠图或重启后继续处理，请保存原件。"+subject+"和文件元数据将写入共享项目 LAN-Input，其他获准设备也可读取。":"只读项目不能保存原件或导出抠图。需要保存时，请先让被控端允许写入项目。",14,"#425A69");
-    detail.Margin=new Thickness(0,14,0,8);card.Children.Add(detail);
-    card.Children.Add(Text("仅发送预览时，同一会话可以临时追问，停止接收后预览缓存会清空。",13,"#607887"));
-    var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,22,0,0)};
-    var cancel=new Button{Content="取消",IsCancel=true};
-    var preview=new Button{Content="仅发送预览",Margin=new Thickness(8,0,0,0)};
-    preview.Click+=(s,e)=>{save=false;dialog.Close();};
-    buttons.Children.Add(cancel);buttons.Children.Add(preview);
-    if(writable){
-      var original=new Button{Content="保存原件并发送",Margin=new Thickness(8,0,0,0),Style=(Style)win.FindResource("Primary")};
-      original.Click+=(s,e)=>{save=true;dialog.Close();};buttons.Children.Add(original);
-    }
-    foreach(Button button in buttons.Children){
-      button.MinHeight=36;button.Padding=new Thickness(14,6,14,6);button.FontSize=14;
-    }
-    card.Children.Add(buttons);dialog.ShowDialog();return save;
+  // The transfer policy follows the current attachment types. Never opt in a video
+  // just because an image was added. Re-check write access on the authenticated link.
+  string OriginalPolicy(bool readOnly){
+    if(readOnly)return "none";
+    bool pictures=chosen.Any(x=>x.item.kind=="image"),videos=chosen.Any(x=>x.item.kind=="video");
+    bool image=pictures&&IsChecked("Originals"),video=videos&&IsChecked("VideoOriginals");
+    if(!image&&!video)return "none";
+    if(pictures&&videos&&image!=video)return image?"image":"video";
+    return "";
   }
   void Discard(Chosen item){
     chosen.Remove(item);
@@ -153,7 +144,7 @@ namespace Lan {
   }
   void ClearMedia(){foreach(var m in chosen.ToArray())Discard(m);RenderAttachments();}
   void ToggleInput(bool enabled){
-    foreach(string key in new[]{"Draft","Chats","Kind","New","Outbox","Inbox","Attach","Send","Originals","Attachments","Search"})Enable(key,enabled);
+    foreach(string key in new[]{"Draft","Chats","ChatFilter","New","Attach","EmojiPicker","Send","Originals","VideoOriginals","Attachments","Search"})Enable(key,enabled);
   }
   async Task AddMedia(string[] paths,bool clipboard=false){
     if(preparing||sending||!Shown("Composer"))return;
@@ -202,6 +193,8 @@ namespace Lan {
   void SetupMedia(){
     Get<CheckBox>("Originals").Checked+=(s,e)=>UpdateMediaChoice();
     Get<CheckBox>("Originals").Unchecked+=(s,e)=>UpdateMediaChoice();
+    Get<CheckBox>("VideoOriginals").Checked+=(s,e)=>UpdateMediaChoice();
+    Get<CheckBox>("VideoOriginals").Unchecked+=(s,e)=>UpdateMediaChoice();
     Action("Attach",async()=>{
       var d=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Title="选择图片或视频",Filter="图片和视频|*.jpg;*.jpeg;*.png;*.gif;*.bmp;*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi|图片|*.jpg;*.jpeg;*.png;*.gif;*.bmp|视频|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi"};
       if(d.ShowDialog(win)==true)await AddMedia(d.FileNames);
@@ -225,7 +218,7 @@ namespace Lan {
       var files=e.Data.GetData(DataFormats.FileDrop) as string[];
       if(files!=null)await Run(()=>AddMedia(files));
     };
-    win.Closed+=(s,e)=>{foreach(var m in chosen.ToArray())Discard(m);};
+    win.Closed+=(s,e)=>{DropDrafts();foreach(var m in chosen.ToArray())Discard(m);};
   }
  }
 }

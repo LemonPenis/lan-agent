@@ -38,6 +38,18 @@ test('配对连接只允许指定的内网和正确的密钥',async t=>{
   assert.equal((await callTool(home,'remote_status',{})).mode,'read-only');
   await assert.rejects(callTool(home,'remote_ask',{prompt:'test',root:'C:\\'}),/参数/);
 });
+test('生成预览期间如撤销授权，禁止返回已生成的内容',async t=>{
+  const peer={ip:'127.0.0.1',port:0,key:newKey()};
+  let credential=peer.key;
+  const srv=await serve(peer,async()=>{
+    await sleep(5);
+    credential=newKey();
+    return {png:'private'};
+  },()=>credential);
+  t.after(()=>srv.close());
+  peer.port=srv.address().port;
+  await assert.rejects(request(peer,{op:'previewImage'}),/授权已失效/);
+});
 test('不向缺少项目隔离的旧被控端发送内容',async t=>{
   const {client}=await setup(t);
   const calls=[];

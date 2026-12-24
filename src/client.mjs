@@ -1,25 +1,39 @@
-import { randomUUID,createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Store, config, uuid, putConfig } from './store.mjs';
 import {localName,displayName} from './devices.mjs';
+import {acceptReceiver,archiveId,identity} from './identity.mjs';
 import {locate} from './direct.mjs';
 import { request } from './net.mjs';
 import {validateMedia,sendOriginals} from './media.mjs';
 import { download } from './files.mjs';
 
-export function peerFolder(home,role,key){
-  return join(home,role,createHash('sha256').update(key).digest('hex').slice(0,20));
+export function peerFolder(home,role,peer){
+  return join(home,role,archiveId(peer));
 }
 // Shared by the window heartbeat and the normal chat client. A status probe
 // must not open the local chat database or depend on its availability.
 export function transport(home,peer,valid=()=>true){
-  const infoCommand=()=>({op:'info',deviceName:localName(home)});
-  const remember=info=>{
+  // An already authenticated 0.7.2 pairing can adopt both profile identities
+  // during a normal status check, without moving its database or downloads.
+  let local;
+  const infoCommand=()=>{
+    const cmd={op:'info',deviceName:localName(home)};
+    if(!peer.device){
+      local??=identity(home);
+      cmd.proof=local.prove('controller',['upgrade',peer.key]);
+    }
+    return cmd;
+  };
+  const remember=({proof,tag,...info})=>{
     const name=displayName(info.deviceName);
     const current=config(home,'peer');
-    if(valid()&&current?.key===peer.key&&name&&current.name!==name)
-      putConfig(home,'peer',{...current,name});
+    if(valid()&&current?.key===peer.key){
+      const upgrade=local&&!current.device&&proof!==undefined;
+      if(upgrade)acceptReceiver(home,local,current,{proof,tag},['upgrade',peer.key],true);
+      if(upgrade||name&&current.name!==name)putConfig(home,'peer',{...current,name:name||current.name});
+    }
     return info;
   };
   return async cmd=>{
@@ -45,7 +59,7 @@ export function transport(home,peer,valid=()=>true){
 export class Client {
   constructor(home,peer=config(home,'peer')){
     if(!peer) throw Error('请先在 LAN Agent 的“连接电脑”页面配对。');
-    this.db=new Store(peerFolder(home,'mirror',peer.key));
+    this.db=new Store(peerFolder(home,'mirror',peer));
     this.request=transport(home,peer);
   }
   close(){this.db.close();}
@@ -86,14 +100,19 @@ export class Client {
         if(info.model!=='gpt-6.3-astra'||info.effort!=='xhigh')
           throw Error('被控端未确认 GPT-6.3 Astra · 极高。请更新到 0.4.0 并启动新版接收窗口。');
         const originals=args.originals??false;
-        const media=validateMedia(args.media,originals);
+        const saveKind=args.saveKind??'';
+        const media=validateMedia(args.media,originals,saveKind);
+        if(saveKind&&info.selectOriginals!==1)throw Error('被控端版本较旧，请分开发送图片和视频，或升级被控端。');
         if(media.length&&info.media!==1)throw Error('被控端不支持媒体，请在两端使用 0.4.0 或更新版本。');
-        if(originals&&info.mode!=='workspace-write')throw Error('被控端是只读模式。取消“保存原件到被控端”后可直接分析画面。');
+        if(originals&&info.mode!=='workspace-write')throw Error('被控端是只读模式。取消勾选图片和视频原件后可直接分析画面。');
         const requestId=uuid(args.requestId??randomUUID());
         const id=uuid(args.id??requestId);
         try {
-          const state=await this.request({op:'ask',prompt:args.prompt,create:!args.id,id,requestId,media,originals});
-          if(originals&&!state.replayed)await sendOriginals(this.request,id,requestId,media,args.sources,args.signal,args.progress);
+          const state=await this.request({op:'ask',prompt:args.prompt,create:!args.id,id,requestId,media,originals,saveKind});
+          if(originals&&!state.replayed){
+            const selected=media.flatMap((m,i)=>!saveKind||m.kind===saveKind?[i]:[]);
+            await sendOriginals(this.request,id,requestId,selected.map(i=>media[i]),selected.map(i=>args.sources[i]),args.signal,args.progress);
+          }
         } catch(e){throw Error(e.message+' 请先核对会话 '+id+'，不要重复下发。请求号 '+requestId);}
         return this.wait(id,args.wait);
       }

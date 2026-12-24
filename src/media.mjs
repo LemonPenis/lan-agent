@@ -33,7 +33,8 @@ function jpeg(value,limit){
 
 // Project filenames and all model inputs are rebuilt from validated fields.
 // Absolute controller paths and full images never enter the synced transcript.
-export function validateMedia(raw=[],originals=false){
+export function validateMedia(raw=[],originals=false,saveKind=''){
+  if(saveKind!==''&&(!originals||!['image','video'].includes(saveKind)))throw Error('原件类型无效。');
   if(!Array.isArray(raw)||raw.length>4||typeof originals!=='boolean'||(originals&&!raw.length))
     throw Error('每条消息最多可附 4 个文件。');
   let bytes=0,frames=0,total=0;
@@ -43,7 +44,8 @@ export function validateMedia(raw=[],originals=false){
     const name=safePart(m.name);
     const kind=video.test(name)?'video':image.test(name)?'image':null;
     if(!kind||m.kind!==kind||(kind==='image'&&m.frames.length!==1))throw Error('不支持该附件类型。');
-    frames+=m.frames.length;total+=m.size;
+    frames+=m.frames.length;
+    if(!saveKind||kind===saveKind)total+=m.size;
     const thumb=jpeg(m.thumb,32000);
     const images=m.frames.map(f=>{
       if(!Number.isFinite(f.seconds)||f.seconds<0||f.seconds>86400)throw Error('时间无效。');
@@ -54,11 +56,12 @@ export function validateMedia(raw=[],originals=false){
     return {name,kind,size:m.size,thumb,frames:images};
   });
   if(frames>16||bytes>6400000)throw Error('一次最多 16 帧，视觉数据上限约 4.5 MiB。请分次发送。');
+  if(originals&&total===0)throw Error('未选择对应类型的原件。');
   if(originals&&total>128*MiB)throw Error('每次发送原件总量不超过 128 MiB，可取消发送原件继续分析。');
   return media;
 }
-export function mediaCards(media,originals){
-  return media.map(({name,kind,size,thumb,frames})=>({name,kind,size,thumb,count:frames.length,originals}));
+export function mediaCards(media,originals,saveKind=''){
+  return media.map(({name,kind,size,thumb,frames})=>({name,kind,size,thumb,count:frames.length,originals:originals&&(!saveKind||kind===saveKind)}));
 }
 export function mediaInputs(media,paths=[]){
   return media.flatMap((m,i)=>{

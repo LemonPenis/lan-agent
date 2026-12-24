@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {config,putConfig} from './store.mjs';
 import {newKey} from './net.mjs';
 import {authorized} from './direct.mjs';
+import {displayId} from './identity.mjs';
 
 export const primary='lan-agent-1';
 export function displayName(value){
@@ -28,7 +29,7 @@ export function makeDevice(saved,name,ip){
   return {id:randomUUID(),key:newKey(),name,ip,auto:false};
 }
 export function writeDevices(home,saved,records){
-  const controllers=records.map(({id,key,name,ip,auto})=>({id,key,name,ip,auto}));
+  const controllers=records.map(({id,key,name,ip,auto,device,archive})=>({id,key,name,ip,auto,device,archive}));
   saved.paired=controllers.length>0;
   saved.controllers=controllers;
   saved.controller=controllers[0]?.name||'';
@@ -37,13 +38,13 @@ export function writeDevices(home,saved,records){
 }
 export const onlineFor=20000;
 export function presence(records,receiver,automatic,now=Date.now()){
-  return records.map(({id,name,ip,auto})=>{
+  return records.map(({id,name,ip,auto,device})=>{
     const client=receiver?.clients.get(id);
     const seen=client?.seen||0;
     const recent=t=>!!t&&now>=t&&now-t<onlineFor;
     const windows=[...(client?.windows?.values()||[])].filter(w=>recent(w.at));
     const online=windows.length>0||recent(client?.activity);
-    return {id,name,ip,auto:automatic&&!!auto,temporary:!!client?.temporary,
+    return {id,name,ip,deviceId:displayId(device),auto:automatic&&!!auto,temporary:!!client?.temporary,
       online,windowOpen:windows.length>0,paused:windows.length>0&&windows.every(w=>w.paused),busy:!!(client?.host.active||client?.archive.active),seen};
   });
 }

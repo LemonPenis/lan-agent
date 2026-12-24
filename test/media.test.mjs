@@ -88,6 +88,29 @@ test('必须先批准才能传原件，分块后内容一致，聊天没有操�
   assert.ok(!JSON.stringify(result).includes(path.basename(path.dirname(file))));
   assert.ok(!JSON.stringify(received).includes(path.basename(path.dirname(file))));
 });
+test('图文混发时可只保存图片原件，不读取视频文件，续聊仍对应原图编号',async t=>{
+  const turns=[];
+  const {sender,host,root,confirm}=await pair(t,true,async({inputs,emit})=>{turns.push(inputs);emit('agent','OK');});
+  const file=path.join(tmp(),image.name);fs.writeFileSync(file,bytes);
+  const video={...image,name:'仅取样.mp4',kind:'video',size:180*1024*1024};
+  const args={prompt:'混合附件',media:[video,image],originals:true,saveKind:'image',sources:['',file]};
+  assert.throws(()=>validateMedia([video],true,'image'));
+  assert.throws(()=>validateMedia([image],false,'image'));
+  assert.throws(()=>validateMedia([image],true,'other'));
+  const ask=confirm(),result=sender.handle('ask',args);
+  const {token,prompt}=await ask;
+  assert.match(prompt,/仅取样\.mp4.*仅预览/);assert.match(prompt,/参考图\.jpg.*保存原件/);
+  await host.handle('decide',{token,choice:'once'});
+  const sent=await result;await host.active?.job;
+  const base=path.join(root,'LAN-Input'),sub=path.join(base,fs.readdirSync(base)[0]);
+  assert.deepEqual(fs.readdirSync(sub),['1-'+image.name]);
+  assert.match(turns[0][0].text,/未保存原件/);
+  assert.match(turns[0][2].text,/附件 2.*LAN-Input/);
+  const chat=host.receiver.host.db.read(sent.id);
+  assert.deepEqual(chat.messages[0].media.map(m=>m.originals),[false,true]);
+  assert.equal(chat.pictures.refs[0].index,2);
+  assert.equal(chat.pictures.refs[0].digest.length,64);
+});
 test('拒绝越界附件名、错误图片、超量输入及异常传输，移除未完成的原件',async()=>{
   for(const change of [{name:'../a.jpg'},{name:'a.exe'},{thumb:'data:'},{frames:[{},{}]}])
     assert.throws(()=>validateMedia([{...image,...change}]));

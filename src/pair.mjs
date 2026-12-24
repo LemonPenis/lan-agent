@@ -4,6 +4,7 @@ import {displayName,localName} from './devices.mjs';
 import { randomUUID } from 'node:crypto';
 import { localIP,newKey,tlsProfile,parsePair,pairingCode } from './net.mjs';
 import { putConfig,config,uuid } from './store.mjs';
+import {acceptReceiver,identity,verified} from './identity.mjs';
 
 // Only an explicitly enabled receiver advertises. The public invitation is
 // short-lived and is NEVER a service credential. A local user must compare
@@ -12,6 +13,7 @@ const beaconPort=47663,invitePort=47662;
 const label=s=>displayName(s)||'PC';
 const fingerprint=s=>s.exportKeyingMaterial(5,'EXPORTER-LAN-Agent-Pair-v1')
   .toString('hex').toUpperCase().replace(/(.{5})/,'$1 ');
+const channel=s=>['pair',s.exportKeyingMaterial(32,'EXPORTER-LAN-Agent-Device-v1').toString('base64url')];
 const wrap=(v)=>JSON.stringify(v)+'\n';
 function message(s,fn){
   let buf='';
@@ -37,14 +39,17 @@ export async function advertise(ip,approve,end,opts={}){
     s.setTimeout(45000,()=>s.destroy());
     message(s,req=>{
       if(pending||closed||req.type!=='request')return s.destroy();
+      const session=channel(s);
+      const device=opts.identity&&req.proof!==undefined?verified(req.proof,'controller',session):'';
       pending=s;
       const controller=new AbortController();
       s.on('close',()=>{controller.abort();if(pending===s)pending=null;});
-      Promise.resolve(approve({multi:req.multi===1,name:label(req.name),ip:s.remoteAddress,match:fingerprint(s),signal:controller.signal}))
+      Promise.resolve(approve({multi:req.multi===1,device,name:label(req.name),ip:s.remoteAddress,match:fingerprint(s),signal:controller.signal}))
         .then(scope=>{
           if(closed||s.destroyed)return;
           if(!scope){s.end(wrap({ok:false}));return;}
-          s.end(wrap({ok:true,port:scope.port,key:scope.key,identity:scope.identity,name:opts.name?.()}),close);
+          const proof=device?opts.identity.prove('receiver',session,device,scope.tag):undefined;
+          s.end(wrap({ok:true,port:scope.port,key:scope.key,identity:scope.identity,name:opts.name?.(),tag:scope.tag,proof}),close);
         }).catch(()=>s.destroy());
     });
   });
@@ -105,7 +110,7 @@ export class PairClient{
     if(!target||Date.now()>target.expires)throw Error('邀请已过期，请刷新附近设备。');
     if(this.socket)throw Error('已有配对请求正在等待确认。');
     return new Promise((resolve,reject)=>{
-      const {ip,port,invite}=target,name=localName(this.home);
+      const {ip,port,invite}=target,name=localName(this.home),local=identity(this.home);
       const s=this.socket=tls.connect({...tlsProfile,host:ip,port,checkServerIdentity:()=>undefined,
         pskCallback:()=>({identity:id,psk:Buffer.from(invite,'base64url')})});
       this.failed=false;
@@ -114,7 +119,7 @@ export class PairClient{
       s.once('secureConnect',()=>{
         matched=true;
         resolve({match:fingerprint(s),name:target.name,ip});
-        s.write(wrap({type:'request',multi:1,name}));
+        s.write(wrap({type:'request',multi:1,name,proof:local.prove('controller',channel(s))}));
       });
       s.on('error',()=>{});
       s.once('close',()=>{
@@ -126,6 +131,7 @@ export class PairClient{
         if(!res.ok||!matched||accepted||s.destroyed)return s.destroy();
         const peer=parsePair(pairingCode({ip,port:res.port,key:res.key}));
         if(res.identity&&res.identity!=='lan-agent-1')peer.identity=uuid(res.identity);
+        if(res.proof!==undefined||res.tag!==undefined)acceptReceiver(this.home,local,peer,res,channel(s));
         peer.name=label(res.name||target.name);
         putConfig(this.home,'peer',peer);
         if(config(this.home,'peer')?.key!==peer.key)return s.destroy();

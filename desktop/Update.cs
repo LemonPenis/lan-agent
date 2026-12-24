@@ -137,7 +137,7 @@ namespace Lan {
   async Task GetRelease(bool install){
     if(!ready||updating||refreshing||reconnecting||busy>1||downloading||preparing||sending||active||approval!="")
       throw new Exception("请等待当前操作完成。");
-    if(install&&(receiving||locked||Field("Draft").Text.Length>0||chosen.Count>0))
+    if(install&&(receiving||locked||Field("Draft").Text.Length>0||chosen.Count>0||drafts.Count>0))
       throw new Exception("更新会重启窗口，请先停止接收、完成当前任务并保存草稿。");
     updating=true;
     if(install){poll.Stop();Enable("Rail",false);Enable("Body",false);}

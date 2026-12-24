@@ -127,7 +127,7 @@ export class Diagnostics {
       appendFileSync(this.file,line,{encoding:'utf8',mode:0o600});
     }catch{this.writeFailed=true;}
   }
-  report(state={},version='0.7.2'){
+  report(state={},version='0.7.3'){
     const release=typeof version==='string'&&/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version)?version:'未知';
     const rows=[...read(this.previous),...read(this.file)].slice(-300);
     const clients=Array.isArray(state.controllers)?state.controllers.slice(0,32):[];

@@ -5,6 +5,7 @@ import {ProjectArchive} from './archive.mjs';
 import {peerFolder} from './client.mjs';
 import {folderId,permission,responder} from './direct.mjs';
 import {primary,displayName,makeDevice,writeDevices} from './devices.mjs';
+import {archiveId,history,scopeTag,verified} from './identity.mjs';
 
 // One project per window. Each authenticated controller owns its own history,
 // attachment handles and permissions. Only the project files are shared.
@@ -26,7 +27,7 @@ export class Receivers{
   get trusted(){return this.direct||this.temporary;}
   add(record,placeholder=false){
     const {app,root,write}=this;
-    const db=new Store(peerFolder(app.home,'inbox',record.key));
+    const db=new Store(peerFolder(app.home,'inbox',record));
     const client={record,placeholder,db,seen:0,windows:new Map(),activity:0,temporary:false,grants:new Set()};
     const approve=x=>app.approve(x,client);
     client.host=new Host({db,root,write,execute:app.options.execute,approve,
@@ -46,30 +47,74 @@ export class Receivers{
   }
   save(records,rotate=false){
     const saved={...this.saved};
-    if(rotate)saved.key=newKey();
-    if(records.some(c=>c.auto)&&(!saved.direct||rotate)){
+    saved.key=rotate?newKey():records.find(c=>c.id===primary)?.key||saved.key;
+    if(records.some(c=>c.auto)&&(!saved.direct||saved.key!==this.saved.key)){
       const identify=saved.direct?()=>this.saved.direct.adapter:this.app.options.adapter;
       saved.direct=permission(saved,this.write,identify);
       if(saved.direct.folder!==this.id)throw Error('项目文件夹已变化，请停止接收并检查项目。');
     }
     writeDevices(this.app.home,saved,records);
     this.saved=saved;
+    this.scope.key=saved.key;
   }
-  enroll(name,ip,choice){
+  recognized(device){return device&&this.records.find(row=>row.device===device);}
+  history(device){
+    return device?history(this.app.home,'inbox',this.app.identity.device,device,this.root,this.id):null;
+  }
+  enroll(name,ip,choice,device){
     if(folderId(this.root)!==this.id)throw Error('项目目录已改变。');
-    const record=makeDevice(this.saved,name,ip);
+    const prior=this.recognized(device);
+    const record=prior?{...prior,key:newKey(),name,ip}:makeDevice(this.saved,name,ip);
+    // A fresh credential is required even if a removed device returns to the
+    // primary slot. Only the scoped history may survive a new local approval.
+    if(device&&!prior&&record.id===primary)record.key=newKey();
+    this.history(device)?.attach(record);
     record.auto=choice==='direct';
     const before=this.records;
     const existing=this.clients.get(record.id);
-    const client=existing||this.add(record);
-    try{this.save([...before,record]);}
+    const reuse=existing&&archiveId(existing.record)===archiveId(record);
+    const client=reuse?existing:this.add(record);
+    try{
+      if(!reuse&&existing?.placeholder&&this.watcher){
+        const threads=new Set(client.db.list().map(row=>client.db.read(row.id).threadId));
+        for(const row of existing.db.list()){
+          const chat=existing.db.read(row.id);
+          if(chat.origin==='native'&&!threads.has(chat.threadId))client.db.write(chat);
+        }
+      }
+      this.save(prior?before.map(row=>row===prior?record:row):[...before,record]);
+    }
     catch(e){
-      if(!existing){this.clients.delete(record.id);client.db.close();}
+      if(!reuse){
+        if(existing)this.clients.set(record.id,existing);else this.clients.delete(record.id);
+        client.db.close();
+      }
       throw e;
     }
+    if(!reuse&&existing)existing.db.close();
+    if(record.id===primary)this.app.trustDevice=false;
+    client.windows.clear();client.grants.clear();client.host.pictures.cache.clear();
+    client.seen=client.activity=0;client.lastOnline=false;
     client.record=record;client.placeholder=false;client.temporary=choice==='session';
     this.refreshDiscovery();
-    return {...this.scope,key:record.key,identity:record.id};
+    return {...this.scope,key:record.key,identity:record.id,tag:device?scopeTag(record):undefined};
+  }
+  upgrade(record,proof){
+    const channel=['upgrade',record.key];
+    const device=verified(proof,'controller',channel);
+    if(!record.device){
+      // Several pre-upgrade pairings can carry the same name. Only the first
+      // authenticated one binds the profile. Never combine unrelated archives.
+      const link=this.history(device);
+      if(this.recognized(device)||link.archive&&link.archive!==archiveId(record))return;
+      const updated={...record};
+      link.attach(updated,true);
+      this.save(this.records.map(row=>row===record?updated:row));
+      Object.assign(record,updated);
+    }
+    if(record.device!==device)return;
+    const tag=scopeTag(record);
+    return {tag,proof:this.app.identity.prove('receiver',channel,device,tag)};
   }
   async manage(id,action){
     if(this.active||this.app.pending||this.app.pairPending)throw Error('请先结束当前任务或配对。');
@@ -117,8 +162,11 @@ export class Receivers{
       record.ip=ip;if(name)record.name=name;
       writeDevices(app.home,this.saved,this.records);
     }
-    if(cmd.op==='info')return {...host.handle(cmd),projectZip:1,busy:!!this.active,
-      deviceName:app.name,direct:record.auto,trusted:!!(record.auto||client.temporary)};
+    if(cmd.op==='info'){
+      const binding=!client.placeholder&&!app.pairPending&&cmd.proof!==undefined?this.upgrade(record,cmd.proof):null;
+      return {...host.handle(cmd),...binding,projectZip:1,busy:!!this.active,
+        deviceName:app.name,direct:record.auto,trusted:!!(record.auto||client.temporary)};
+    }
     if((cmd.op==='ask'||cmd.op==='zipStart')&&(app.pairPending||this.activeClient&&this.activeClient!==client))
       throw Error('被控端忙，正在处理其他操控端的请求，请稍后再试。');
     if(cmd.op==='ask'&&archive.active||cmd.op==='zipStart'&&host.active)throw Error('请先等待当前任务或传输结束。');

@@ -43,7 +43,7 @@ namespace Lan {
     });
   }
   void OpenController(){
-    if(paired)Get<ComboBox>("Kind").SelectedIndex=0;
+    if(paired&&!Outgoing){chatKind="mirror";ClearChat();RestoreDraft();}
     Get<RadioButton>(paired?"NavChat":"NavPair").IsChecked=true;
   }
   async Task Inspect(bool install){
@@ -55,7 +55,7 @@ namespace Lan {
     try{
       var state=await api.Call(install?"install":"diagnose");
       ApplyLocal(state);
-      installed=(string)state.plugin=="0.7.2";
+      installed=(string)state.plugin=="0.7.3";
       string current=(string)state.plugin;
       pluginMessage=(string)state.version+"  ·  "+(current==""?"未安装操控端插件":("插件 "+current+((bool)state.enabled?"  ·  已启用":"  ·  待启用")));
       Btn("Install").Content=installed?"重新安装":current==""?"安装插件":"更新插件";
@@ -79,10 +79,11 @@ namespace Lan {
     string next=(string)state.name;
     if(machine==""||Field("Alias").Text==machine)Field("Alias").Text=next;
     machine=next;
-    Label("Machine").Text=machine;Label("Machine").ToolTip=machine;
+    Label("Machine").Text=machine;Label("ChatMachine").Text=machine;
+    Label("Machine").ToolTip=Label("ChatMachine").ToolTip=machine+"  ·  设备码 "+state.deviceId;
     int n=((object[])state.ips).Length;
     network=n==0?"未找到内网地址":"已检测到 "+n+" 个内网地址";
-    Label("LocalNetwork").Text=network;
+    Label("LocalNetwork").Text="设备码  "+state.deviceId+"    ·    "+network;
     environment="Node.js "+state.node+"   ·   "+network;
     if(!diagnosing&&pluginMessage==""){
       Label("PluginState").Text="点“检测并核对注册”查看 Codex 实际加载的插件版本。";
@@ -92,7 +93,7 @@ namespace Lan {
   void ApplyPeer(dynamic state){
     pairing=(bool)state.pairing;
     Label("Peer").Text=String.IsNullOrEmpty((string)state.peerName)?"已配对的被控端":(string)state.peerName;
-    Label("PeerAddress").Text=paired?"局域网地址  ·  "+state.peer:"";
+    Label("PeerAddress").Text=paired?"局域网地址  ·  "+state.peer+((string)state.peerDeviceId==""?"":"     设备码  "+state.peerDeviceId):"";
     if(!pairing){
       Label("Match").FontSize=13;
       Label("Match").Text=paired?"已有配对请先点“一键续连”。只有首次连接或更换电脑才需要邀请。":"首次在被控端点“开始接收”，再查找电脑。";
@@ -106,7 +107,7 @@ namespace Lan {
     if(list.Length>0)Label("LinkTitle").Text="操控端配对  ·  "+list.Length+" 条";
     string key=String.Join("|",list.Select(x=>{
       dynamic c=x;
-      return String.Join("/",new object[]{c.id,c.name,c.ip,c.auto,c.temporary,c.online,c.busy,c.windowOpen,c.paused,c.online?0L:(long)c.seen,receiving});
+      return String.Join("/",new object[]{c.id,c.name,c.ip,c.deviceId,c.auto,c.temporary,c.online,c.busy,c.windowOpen,c.paused,c.online?0L:(long)c.seen,receiving});
     }));
     if(deviceList==key)return;
     deviceList=key;
@@ -122,7 +123,8 @@ namespace Lan {
       bool duplicate=duplicates.Contains(name);
       string address=String.IsNullOrEmpty(ip)?"暂无地址":(receiving&&online?"当前地址 ":"上次地址 ")+ip;
       string status=!receiving?"未接收":busyNow?"忙碌":online?((bool)c.windowOpen?"在线":"近期活跃"):(long)c.seen>0?"连接中断":"等待联系";
-      string target=number+"  「"+name+"」\n"+status+"  ·  "+address;
+      string code=String.IsNullOrEmpty((string)c.deviceId)?"":"    ·    设备码 "+(string)c.deviceId;
+      string target=number+"  「"+name+"」"+code+"\n"+status+"  ·  "+address;
       if(duplicate)target+="\n存在同名配对，请核对序号和地址。";
       var line=new DockPanel{LastChildFill=true,Margin=new Thickness(0,5,0,5)};
       var remove=new Button{Content="移除",Foreground=ColorOf("#AC3937"),Padding=new Thickness(11,6,11,6),Margin=new Thickness(8,0,0,0),VerticalAlignment=VerticalAlignment.Center};
@@ -154,7 +156,7 @@ namespace Lan {
       if(receiving&&!online&&(long)c.seen>0)
         last="   ·   上次联系 "+new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddMilliseconds((long)c.seen).ToLocalTime().ToString("HH:mm:ss");
       if((bool)c.paused)last="   ·   会话暂停";
-      var sub=Text((enabled?"已允许直连":(bool)c.temporary?"临时信任":"逐次确认")+"   ·   "+address+last,12,"#62798A");
+      var sub=Text((enabled?"已允许直连":(bool)c.temporary?"临时信任":"逐次确认")+"   ·   "+address+code+last,12,"#62798A");
       sub.Margin=new Thickness(0,3,0,0);details.Children.Add(sub);line.Children.Add(details);
       panel.Children.Add(new Border{BorderBrush=ColorOf("#E5EBF0"),BorderThickness=new Thickness(0,1,0,0),Padding=new Thickness(0,5,0,2),Child=line});
     }
@@ -182,7 +184,7 @@ namespace Lan {
       if(closing)return;
       if(receiving)RenderDevices((object[])state.controllers);
       if((string)state.peerId!=peerId&&!sending&&!preparing&&!downloading){
-        Apply(state);ClearChat();Get<ComboBox>("Kind").SelectedIndex=paired?0:1;
+        Apply(state);chatKind=paired?"mirror":"inbox";ClearChat();
         Note(paired?"已读取新的配对，请核对被控端名称。":"已解除配对。");
       }else if((string)state.peerId==peerId&&!pairing&&!resumingPeer)ApplyPeer(state);
       if(receiving)Show("Revoke",(bool)state.temporary);

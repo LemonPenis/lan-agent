@@ -3,6 +3,7 @@ import { uuid } from './store.mjs';
 import { publish, readChunk } from './files.mjs';
 import {validateMedia,mediaCards,receiveOriginals} from './media.mjs';
 import {Pictures} from './images.mjs';
+import {renderPublished} from './thumbnail.mjs';
 import { runCodex,remoteModel,remoteEffort } from './codex.mjs';
 
 const running=['confirming','uploading','running'];
@@ -24,7 +25,7 @@ export class Host {
   }
   handle(req){
     switch(req.op){
-      case 'info':return {protocol:1,scope:'project-files-v1',media:1,imageFollowup:1,model:remoteModel,effort:remoteEffort,mode:this.write?'workspace-write':'read-only',busy:!!this.active};
+      case 'info':return {protocol:1,scope:'project-files-v1',media:1,imageFollowup:1,selectOriginals:1,model:remoteModel,effort:remoteEffort,mode:this.write?'workspace-write':'read-only',busy:!!this.active};
       case 'list':return this.db.list();
       case 'sync':{
         const chat=this.get(req.id);
@@ -35,6 +36,7 @@ export class Host {
           size+=Buffer.byteLength(JSON.stringify(m));
           if(size>5_000_000 && page.length) break;
           const {original,inputFolder,...visible}=m;
+          if(visible.files)visible.files=visible.files.map(({id,name,size})=>({id,name,size}));
           page.push(visible);
         }
         return {id:chat.id,title:chat.title,updated:chat.updated,rev:chat.rev,status:chat.status,
@@ -57,6 +59,7 @@ export class Host {
         return job.upload(req);
       }
       case 'file':return readChunk(this.root,this.get(req.id),req.file,req.offset);
+      case 'previewImage':return renderPublished(this.root,this.get(req.id),req.file);
       case 'stop':{
         const chat=this.get(req.id);
         if(this.active?.id===chat.id) this.active.controller.abort();
@@ -66,7 +69,7 @@ export class Host {
       default:throw Error('不支持的操作');
     }
   }
-  ask({id,requestId,prompt,create,media:raw,originals=false}) {
+  ask({id,requestId,prompt,create,media:raw,originals=false,saveKind=''}) {
     uuid(id);uuid(requestId);
     if(typeof prompt!=='string'||!prompt.trim()||prompt.length>32000) throw Error('消息应为 1 至 32000 个字符');
     let chat=this.db.read(id);
@@ -75,7 +78,7 @@ export class Host {
       if(previous.text!==prompt) throw Error('重复编号对应的内容不一致');
       return {id,status:chat.status,replayed:true};
     }
-    const media=validateMedia(raw,originals);
+    const media=validateMedia(raw,originals,saveKind);
     if(originals&&!this.write)throw Error('被控端为只读。请取消原件传输，仅发送分析画面。');
     if(this.active) throw Error('被控端忙，请稍后再发，已发送的任务可继续同步。');
     if(create && chat) throw Error('会话编号已被使用');
@@ -83,15 +86,15 @@ export class Host {
     if(!chat) chat={id,rev:0,title:prompt.trim().slice(0,64),messages:[]};
     if(chat.origin==='native') throw Error('原生会话副本仅供查阅，请在原生项目中继续对话。');
     chat.status='confirming';
-    chat.messages.push({role:'user',text:prompt,media:mediaCards(media,originals),at:new Date().toISOString(),requestId});
+    chat.messages.push({role:'user',text:prompt,media:mediaCards(media,originals,saveKind),at:new Date().toISOString(),requestId});
     this.db.commit(chat);
     const controller=new AbortController();
     this.active={id,requestId,controller,partial:'',waiting:originals};
-    this.active.job=this.run(chat,prompt,controller.signal,media,originals).catch(e=>this.log(e.message))
+    this.active.job=this.run(chat,prompt,controller.signal,media,originals,saveKind).catch(e=>this.log(e.message))
       .finally(()=>{this.active=null;});
     return {id,status:chat.status};
   }
-  async run(chat,prompt,signal,media,originals){
+  async run(chat,prompt,signal,media,originals,saveKind){
     let images;
     const emit=(role,content,extra={})=>{
       if(role==='delta'){
@@ -112,7 +115,8 @@ export class Host {
       this.db.commit(chat);
     };
     try {
-      const details=media.map(m=>m.name+' · '+(m.kind==='video'?m.frames.length+' 帧':'图片')+' · '+Math.ceil(m.size/1024)+' KB').join('\n');
+      const selected=media.filter(m=>originals&&(!saveKind||m.kind===saveKind));
+      const details=media.map(m=>m.name+' · '+(m.kind==='video'?m.frames.length+' 帧':'图片')+' · '+Math.ceil(m.size/1024)+' KB · '+(selected.includes(m)?'保存原件':'仅预览')).join('\n');
       const label=originals?'将原件写入项目 LAN-Input，并发送分析画面':'仅发送预览，不保存原件。图片在本次接收期间可供同一会话追问';
       if(!await this.approve({id:chat.id,prompt:details?label+'\n'+details+'\n\n'+prompt:prompt,signal})){
         chat.status=signal.aborted?'stopped':'declined';
@@ -124,18 +128,22 @@ export class Host {
       let paths=[];
       if(originals){
         chat.status='uploading';this.db.commit(chat);
-        try{paths=await receiveOriginals(this.root,media,job,signal);}
+        let saved;
+        try{saved=await receiveOriginals(this.root,selected,job,signal);}
         catch(error){this.diagnose('saveOriginal',{error});throw error;}
         this.diagnose('saveOriginal');
         job.waiting=false;signal.throwIfAborted();
-        emit('system','已将原件保存到被控端项目\n'+paths.join('\n'),{inputFolder:paths[0].split('/')[1]});
+        emit('system','已将原件保存到被控端项目\n'+saved.join('\n'),{inputFolder:saved[0].split('/')[1]});
+        // Keep model attachment indices stable when only a subset was uploaded.
+        paths=media.map(m=>saved[selected.indexOf(m)]);
+        job.hashes=media.map(m=>job.hashes[selected.indexOf(m)]);
       }
       chat.messages.find(m=>m.requestId===job.requestId).approved=true;
       if(media.length){
         this.pictures.remember(chat,media,paths,job);
-        if(!originals&&media.some(m=>m.kind==='image')){
+        if(media.some((m,i)=>m.kind==='image'&&!paths[i])){
           this.diagnose('previewOnly');
-          emit('system','已接收图片预览，可在本次接收期间继续追问。原件未保存，抠图请重新添加并选“保存原件到被控端”。');
+          emit('system','已接收图片预览，可在本次接收期间继续追问。原件未保存，抠图请在项目可写时重新添加并勾选“图片原件”。');
         }
       }
       chat.status='running';
