@@ -67,7 +67,7 @@
        <Path Stroke="White" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"
         Data="M 4,12 L 1,12 1,1 15,1 15,5 M 9,8 L 22,8 22,19 9,19 Z M 1,17 L 5,17 5,8 9,8"/>
       </Border>
-      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.7.0"/></StackPanel>
+      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.7.1"/></StackPanel>
      </StackPanel>
      <RadioButton Name="NavGuide" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="快速开始"/>
      <RadioButton Name="NavHost" Style="{StaticResource Nav}" Tag="&#xE896;" Content="接收任务" IsChecked="True"/>
@@ -76,6 +76,7 @@
      <RadioButton Name="NavPlugin" Style="{StaticResource Nav}" Tag="&#xE74C;" Content="插件管理"/>
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom" Margin="10,0">
+     <Button Name="ExportLog" Margin="0,0,0,8" Padding="7,8" ToolTip="在本机保存脱敏诊断日志，不含姓名、地址、聊天或文件内容"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE896;" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="导出日志"/></StackPanel></Button>
      <Button Name="Update" Margin="0,0,0,16" Padding="7,8" ToolTip="检查 GitHub 上的新版，验证并自动更新当前窗口"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE895;" VerticalAlignment="Center" Foreground="#087568" Margin="0,0,8,0"/><TextBlock Name="UpdateLabel" Text="一键更新" Foreground="#087568" FontWeight="SemiBold"/></StackPanel></Button>
      <DockPanel Margin="0,0,0,8"><Button DockPanel.Dock="Right" Name="EditName" Padding="5" MinHeight="24" FontFamily="Segoe MDL2 Assets" ToolTip="修改本机名称" Content="&#xE70F;"/><TextBlock Name="Machine" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,5,0"/></DockPanel>
      <TextBlock Name="HostBadge" Style="{StaticResource Small}" Text="●  接收已关闭"/>
@@ -221,11 +222,15 @@
        <TextBlock Name="Peer" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,10,0,0" Text="尚未连接"/>
        <TextBlock Name="PeerInfo" Style="{StaticResource Small}" Text="配对成功后，可以直接聊天或在 Codex 中调用插件。"/>
        <WrapPanel Name="PeerActions" Margin="0,17,0,0" Visibility="Collapsed">
-        <Button Name="GoChat" Style="{StaticResource Primary}" Content="打开远程会话"/>
-        <Button Name="Check" Content="检查连接" Margin="9,0"/>
-        <Button Name="Repair" Content="修复地址" Margin="0,0,9,0"/>
-        <Button Name="Forget" Content="解除配对" Foreground="#AC3937"/>
+        <Button Name="Reconnect" Style="{StaticResource Primary}" Content="一键续连" Margin="0,0,8,6"/>
+        <Button Name="GoChat" Content="打开远程会话" Margin="0,0,8,6"/>
+        <Button Name="PausePeer" Content="暂时断开" Margin="0,0,8,6" ToolTip="本窗口暂停会话收发，保留配对并继续发送在线心跳"/>
+        <Button Name="Repair" Content="修复地址" Margin="0,0,8,6"/>
        </WrapPanel>
+       <DockPanel Margin="0,7,0,0" Name="PeerOptions">
+        <Button Name="Forget" DockPanel.Dock="Right" Content="解除配对" Foreground="#A03431" Background="Transparent" BorderThickness="0" Padding="10,4" MinHeight="28" ToolTip="删除本机配对，以后需重新邀请"/>
+        <TextBlock Style="{StaticResource Small}" VerticalAlignment="Center" Text="暂时断开会保留配对和记录，重新打开窗口会自动续连。"/>
+       </DockPanel>
        <StackPanel Name="RepairPane" Visibility="Collapsed" Margin="0,15,0,0">
         <TextBlock Style="{StaticResource Small}" Text="地址变了？填入被控端“接收任务”页显示的局域网地址。验证原配对成功后才保存。"/>
         <DockPanel Margin="0,8,0,0"><Button Name="VerifyAddress" Content="验证并保存" DockPanel.Dock="Right" Margin="9,0,0,0"/><TextBox Name="RepairIP" MaxLength="15"/></DockPanel>
@@ -253,6 +258,12 @@
       <Button DockPanel.Dock="Right" Name="Reveal" Content="下载目录" Margin="0,0,8,0" Visibility="Collapsed"/>
       <TextBlock Style="{StaticResource H1}" Text="会话与文件" VerticalAlignment="Center"/>
      </DockPanel>
+     <Border DockPanel.Dock="Top" Name="ResumeBanner" Background="#E8F2F0" Margin="0,0,0,10" CornerRadius="9" Padding="14,9" Visibility="Collapsed">
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Name="ChatReconnect" Style="{StaticResource Primary}" Content="一键续连" Margin="12,0,0,0"/>
+       <TextBlock Name="ResumeText" Foreground="#215B55" VerticalAlignment="Center" TextWrapping="Wrap"/>
+      </DockPanel>
+     </Border>
      <Border Style="{StaticResource Card}" Padding="0" Margin="0">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
        <Border Name="HistoryPanel" Width="214" Background="#F6F9FA" CornerRadius="12,0,0,12" BorderBrush="#E3EBEE" BorderThickness="0,0,1,0">

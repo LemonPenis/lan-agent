@@ -35,13 +35,16 @@ namespace Lan {
          catch(Exception ex){if(!ex.Message.Contains("无效"))throw;}
          try{await api.Call("ask",new{prompt="预览测试",media=new[]{picture}});throw new Exception("Missing peer expected");}
          catch(Exception ex){if(!ex.Message.Contains("配对"))throw;}
+         string log=await api.Call("export");
+         if(!log.Contains("本机诊断日志")||log.Contains("预览测试")||log.Contains(sample))throw new Exception("Unsafe diagnostic log");
+         Console.WriteLine("PASS: diagnostic export / private inputs excluded");
          Console.WriteLine("PASS: WPF / embedded worker / isolated profile / UTF-8 / media serialization / invalid code");
        }catch(Exception e){failure=e;}
        finally{if(api!=null)api.Dispose();frame.Continue=false;}
      });
      Dispatcher.PushFrame(frame);
      if(failure!=null)throw failure;
-     var state=new {name="工作电脑",node="24.15.0",pairing=false,discovering=false,controllers=new object[0],peerName="视频工作站",peer="10.23.4.51",peerId="test",direct=false,controller="",root=@"C:\Example",receiving=false,temporary=false,hasController=false,trusted=false,legacy=true,write=false,plugin="0.1.0",ip="",ips=new[]{"10.23.4.50"}};
+     var state=new {name="工作电脑",node="24.15.0",pairing=false,discovering=false,controllers=new object[0],peerName="视频工作站",peer="10.23.4.51",peerId="test",connection=new {state="online",paused=false,mode="read-only",direct=true,busy=false},direct=false,controller="",root=@"C:\Example",receiving=false,temporary=false,hasController=false,trusted=false,legacy=true,write=false,plugin="0.1.0",ip="",ips=new[]{"10.23.4.50"}};
      Apply(state,true);
      Note("检测到旧版配对。请先关闭旧接收窗口，新版会保留本机历史记录。");
      if(Label("Machine").Text!="工作电脑")throw new Exception("Display name missing");
@@ -78,11 +81,20 @@ namespace Lan {
        }
        Snap(dir,grid,p,1030,703);
      }
+     Get<RadioButton>("NavChat").IsChecked=true;
+     RenderConnection(new {state="offline",reason="暂时无法验证连接。",paused=false});
+     if(!Shown("ResumeBanner"))throw new Exception("Missing reconnect button");
+     Snap(dir,grid,"Reconnect",1030,703);
+     RenderConnection(new {state="online",paused=true});
+     if(Shown("Composer")||!Shown("ResumeBanner")||Shown("PausePeer"))throw new Exception("Pause controls missing");
+     RenderConnection(state.connection);
+     if(Shown("ResumeBanner")||!Shown("PausePeer"))throw new Exception("Resume failed");
+     Console.WriteLine("PASS: reconnect, pause and resume controls");
      Get<RadioButton>("NavHost").IsChecked=true;
      var samples=new object[]{
-       new {id="one",name="书房笔记本",ip="10.23.4.51",auto=true,temporary=false,online=true,busy=false},
-       new {id="two",name="剪辑电脑",ip="10.23.4.53",auto=true,temporary=false,online=true,busy=true},
-       new {id="three",name="客厅电脑",ip="10.23.4.59",auto=false,temporary=false,online=false,busy=false}
+       new {id="one",name="书房笔记本",ip="10.23.4.51",auto=true,temporary=false,online=true,windowOpen=true,paused=false,seen=1L,busy=false},
+       new {id="two",name="剪辑电脑",ip="10.23.4.53",auto=true,temporary=false,online=true,windowOpen=true,paused=false,seen=1L,busy=true},
+       new {id="three",name="客厅电脑",ip="10.23.4.59",auto=false,temporary=false,online=false,windowOpen=false,paused=false,seen=0L,busy=false}
      };
      var bound=new {name="视频工作站",node="24.15.0",pairing=false,discovering=false,controllers=samples,peerName="",peer="",peerId="",direct=true,controller="STUDIO-PC",root=@"C:\Example",receiving=true,temporary=false,hasController=true,trusted=true,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}};
      Label("Match").Text="已配对";

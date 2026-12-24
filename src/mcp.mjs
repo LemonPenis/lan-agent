@@ -26,6 +26,9 @@ export const tools=defs.map(([name,description,properties,required])=>({
     destructiveHint:['remote_ask','remote_stop'].includes(name)}
 }));
 
+// A failed attempt must not route work to the old device. A desktop pairing
+// can replace it while this MCP process is still running.
+const attempts=new WeakMap();
 export async function callTool(home,name,args,pairClient){
   const def=tools.find(t=>t.name===name);
   if(!def) throw Error('未知工具');
@@ -41,18 +44,42 @@ export async function callTool(home,name,args,pairClient){
     return {opened:true};
   }
   if(name==='remote_discover')return pairClient.find();
-  if(name==='remote_pair')return pairClient.begin(args.id);
   if(pairClient?.socket){
     if(name==='remote_status')return {paired:false,pending:true};
     throw Error('正在等待对方确认，不会向旧设备发送任务。');
   }
-  if(pairClient?.failed){
-    if(name==='remote_status')return {paired:false,pending:false,failed:true,help:'刚才的配对未成功。原有设置保留，请重新配对。'};
-    if(name==='remote_ask')throw Error('配对未成功，不会向原设备发送任务。请重新配对或在新会话中检查连接。');
+  const peer=config(home,'peer');
+  if(name==='remote_pair'){
+    const attempt={previous:peer?.key};
+    attempts.set(pairClient,attempt);
+    try{return await pairClient.begin(args.id);}
+    catch(error){
+      // Invalid or expired invitations can fail before a socket exists.
+      if(attempts.get(pairClient)===attempt&&!pairClient.socket)pairClient.failed=true;
+      throw error;
+    }
   }
-  if(name==='remote_status'&&!config(home,'peer')) return {paired:false,help:'首次请让对方开始接收，再查找电脑。'};
-  const client=new Client(home);
-  try {return await client.action(name,args);}
+  const offline=name==='remote_history'||(name==='remote_list'&&args.offline===true);
+  const recover=pairClient?.failed&&!offline;
+  const attempt=recover&&attempts.get(pairClient);
+  if(recover){
+    if(name!=='remote_status')throw Error('配对未成功，不会向原设备发送任务。请完成新配对，再用 remote_status 检查连接。');
+    if(!attempt||!peer?.key||peer.key===attempt.previous)
+      return {paired:false,pending:false,failed:true,help:'刚才的配对未成功。原有设置保留，请重新配对。'};
+  }
+  if(name==='remote_status'&&!peer) return {paired:false,help:'首次请让对方开始接收，再查找电脑。'};
+  const client=new Client(home,peer);
+  try {
+    const result=await client.action(name,args);
+    if(recover){
+      if(result.protocol!==1||result.scope!=='project-files-v1'||attempts.get(pairClient)!==attempt||
+          pairClient.socket||config(home,'peer')?.key!==peer.key)
+        throw Error('尚未确认新配对，请重新检查连接。');
+      pairClient.failed=false;
+      attempts.delete(pairClient);
+    }
+    return result;
+  }
   finally {client.close();}
 }
 export async function mcp(home){
@@ -83,7 +110,7 @@ export async function mcp(home){
     try {message=JSON.parse(line);}catch{send({id:null,error:{code:-32700,message:'invalid JSON'}});return;}
     const {id,method,params}=message||{};
     if(id==null) return;
-    if(method==='initialize') send({id,result:{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'lan-agent',version:'0.7.0'}}});
+    if(method==='initialize') send({id,result:{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'lan-agent',version:'0.7.1'}}});
     else if(method==='ping') send({id,result:{}});
     else if(method==='tools/list') send({id,result:{tools}});
     else if(method==='tools/call'){

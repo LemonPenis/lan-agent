@@ -30,7 +30,7 @@ namespace Lan {
       Apply(state);
       Field("Alias").Text=machine;
       Note("名称已保存。已连接的电脑会在下次检查状态时看到新名称。");
-      if(paired)await ProbePeer();
+      if(paired&&!pairing)await Check();
     });
     Btn("GuideHost").Click+=(s,e)=>Get<RadioButton>("NavHost").IsChecked=true;
     Btn("GuidePair").Click+=(s,e)=>OpenController();
@@ -54,7 +54,7 @@ namespace Lan {
     try{
       var state=await api.Call(install?"install":"diagnose");
       ApplyLocal(state);
-      installed=(string)state.plugin=="0.7.0";
+      installed=(string)state.plugin=="0.7.1";
       string current=(string)state.plugin;
       pluginMessage=(string)state.version+"  ·  "+(current==""?"未安装操控端插件":("插件 "+current+((bool)state.enabled?"  ·  已启用":"  ·  待启用")));
       Btn("Install").Content=installed?"重新安装":current==""?"安装插件":"更新插件";
@@ -94,16 +94,17 @@ namespace Lan {
     Label("PeerAddress").Text=paired?"局域网地址  ·  "+state.peer:"";
     if(!pairing){
       Label("Match").FontSize=13;
-      Label("Match").Text=paired?"任务端口暂时不通时，可先在上方检查连接或修复地址。":"首次在被控端点“开始接收”，再查找电脑。";
+      Label("Match").Text=paired?"已有配对请先点“一键续连”。只有首次连接或更换电脑才需要邀请。":"首次在被控端点“开始接收”，再查找电脑。";
     }
     if(!paired||pairing){Show("RepairPane",false);Field("RepairIP").Clear();}
     Show("PairedCard",paired);
     Show("PeerActions",paired&&!pairing);
+    RenderConnection(paired?state.connection:null);
   }
   void RenderDevices(object[] list){
     string key=String.Join("|",list.Select(x=>{
       dynamic c=x;
-      return String.Join("/",new object[]{c.id,c.name,c.ip,c.auto,c.temporary,c.online,c.busy,receiving});
+      return String.Join("/",new object[]{c.id,c.name,c.ip,c.auto,c.temporary,c.online,c.busy,c.windowOpen,c.paused,c.online?0L:(long)c.seen,receiving});
     }));
     if(deviceList==key)return;
     deviceList=key;
@@ -119,7 +120,7 @@ namespace Lan {
       toggle.Click+=async(s,e)=>await Run(()=>ManageDevice(id,name,enabled?"confirm":"direct"));
       DockPanel.SetDock(remove,Dock.Right);line.Children.Add(remove);
       DockPanel.SetDock(toggle,Dock.Right);line.Children.Add(toggle);
-      string status=!receiving?"未接收":busyNow?"忙碌":online?"在线":"离线";
+      string status=!receiving?"未接收":busyNow?"忙碌":online?((bool)c.windowOpen?"在线":"近期活跃"):(long)c.seen>0?"连接中断":"等待联系";
       var badge=Text("●  "+status,12,busyNow?"#A65A18":online?"#087568":"#748592");
       badge.VerticalAlignment=VerticalAlignment.Center;badge.Margin=new Thickness(10,0,18,0);
       DockPanel.SetDock(badge,Dock.Right);line.Children.Add(badge);
@@ -127,7 +128,12 @@ namespace Lan {
       var title=Text(name,14,"#193747");title.FontWeight=FontWeights.SemiBold;
       title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=name;
       details.Children.Add(title);
-      var sub=Text((enabled?"在线直连":(bool)c.temporary?"临时信任":"逐次确认")+(ip!=""?"   ·   "+ip:""),12,"#62798A");
+      string last="";
+      if(receiving&&!online&&(long)c.seen>0)
+        last="   ·   上次联系 "+new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddMilliseconds((long)c.seen).ToLocalTime().ToString("HH:mm:ss");
+      if((bool)c.paused)last="   ·   会话暂停";
+      string address=ip!=""?"   ·   "+ip:"   ·   暂无地址";
+      var sub=Text((enabled?"已允许直连":(bool)c.temporary?"临时信任":"逐次确认")+address+last,12,"#62798A");
       sub.Margin=new Thickness(0,3,0,0);details.Children.Add(sub);line.Children.Add(details);
       panel.Children.Add(new Border{BorderBrush=ColorOf("#E5EBF0"),BorderThickness=new Thickness(0,1,0,0),Padding=new Thickness(0,5,0,2),Child=line});
     }
@@ -157,8 +163,8 @@ namespace Lan {
       if((string)state.peerId!=peerId&&!sending&&!preparing&&!downloading){
         Apply(state);ClearChat();Get<ComboBox>("Kind").SelectedIndex=paired?0:1;
         Note(paired?"已读取新的配对，请核对被控端名称。":"已解除配对。");
-      }else if((string)state.peerId==peerId&& !pairing)ApplyPeer(state);
-      if(paired&&!pairing)await ProbePeer();
+      }else if((string)state.peerId==peerId&&!pairing&&!resumingPeer)ApplyPeer(state);
+      if(receiving)Show("Revoke",(bool)state.temporary);
     }catch(Exception ex){if(!closing)Note(ex.Message,true);}
     finally{readingDevices=false;}
   }

@@ -15,7 +15,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
-[assembly:AssemblyVersion("0.7.0.0")]
+[assembly:AssemblyVersion("0.7.1.0")]
 [assembly:AssemblyProduct("LAN Agent")]
 [assembly:AssemblyTitle("LAN Agent · 远程项目")]
 
@@ -112,7 +112,7 @@ namespace Lan {
       if(entry==null)throw new Exception("请先查找附近的被控端。");
       if(paired&&!Confirm("连接成功后切换到新的被控端，保留旧记录。继续吗？"))return;
       var info=await api.Call("connect",new{id=entry.Tag});
-      pairing=true;Show("PeerActions",false);Show("RepairPane",false);
+      pairing=true;Show("PeerActions",false);Show("PeerOptions",false);Show("RepairPane",false);UpdateComposer();
       Label("Match").Text="核对  "+info.match+"  ·  请在被控端确认";
       Label("Match").FontSize=16;Note("只在两边校验字样相同时允许配对。");
     });
@@ -122,11 +122,11 @@ namespace Lan {
       Note("已准备好本地插件。请在 DeepSeek Harness 中选择此目录。");
     });
     Action("Forget",async()=>{
-      if(!Confirm("解除本机到对方的连接？历史记录会保留，若要撤销权限，请在被控端移除本机。"))return;
+      if(!Confirm("永久删除本机保存的配对？删除后无法一键续连，需要重新核对配对。历史记录会保留。\n\n只是暂时不用，请点“否”再选“暂时断开”。要撤销访问权限，请在被控端移除本机。"))return;
       Apply(await api.Call("forget"));Label("Match").Text="配对已解除，请重新查找被控端。";ClearChat();Get<CheckBox>("Auto").IsChecked=false;
       Note("已解除本机配对。");
     });
-    Action("Check",Check);
+    SetupConnection();
     Btn("GoChat").Click+=(s,e)=>{Get<ComboBox>("Kind").SelectedIndex=0;Get<RadioButton>("NavChat").IsChecked=true;};
     Btn("Example").Click+=(s,e)=>{Clipboard.SetText(Label("ExampleText").Text);Note("已复制示例，可以粘贴到 Codex 新聊天。");};
     Action("Allow",()=>Decide("once"));Action("Deny",()=>Decide("deny"));Action("Trust",()=>Decide("session"));
@@ -189,7 +189,7 @@ namespace Lan {
       await Run(()=>Refresh(paired&&Outgoing));
       if(Shown("Composer"))Field("Draft").Focus();
     }
-    if(page=="Pair"&&paired&&!pairing)await Run(Check);
+    if(page=="Pair"&&paired&&!pairing&&!resumingPeer)await Run(Check);
     if(page=="Plugin"&&!diagnosing)await Run(()=>Inspect(false));
   }
   void Apply(dynamic state,bool update=false){
@@ -203,12 +203,9 @@ namespace Lan {
       if(ip.Items.Count>0)ip.SelectedIndex=ip.Items.Contains(state.ip)?ip.Items.IndexOf(state.ip):0;
       if(Field("Folder").Text.Length==0)Field("Folder").Text=state.root;
     }
-    bool peerChanged=peerId!=(string)state.peerId;
     ApplyConnection(state);
-    if(peerChanged||!paired)Label("PeerBadge").Text=paired?"●  已配对":"●  尚未配对";
     if(!paired)Label("Peer").Text="尚未配对";
     if(paired)Label("Direct").ToolTip="直连  ·  "+state.peer+"\n远程任务使用 GPT-6.3 Astra · 极高";
-    Label("PeerInfo").Text=paired?"已保存配对，可检查连接状态。":"配对成功后，可以直接聊天或在 Codex 中调用插件。";
     UpdateComposer();
   }
   async Task Start(bool rotate,bool allowDirect=false,string device=null){
@@ -229,13 +226,6 @@ namespace Lan {
     invite=false;paused=direct;
     Apply(await api.Call("stop"));Show("Revoke",false);
     SetActive(false);Label("Activity").Text="已停止接收。";Note(direct?"本次暂停接收，下次打开窗口恢复直连。":"已关闭本机接收。");
-  }
-  async Task Check(){
-    Note("正在检查连接…");
-    try{
-      var info=await api.Call("status");
-      ApplyPeer(await api.Call("state"));DisplayPeer(info);Note("已验证任务端口，连接正常。");
-    }catch{PeerOffline();throw;}
   }
   void SetActive(bool on){active=on;Show("CancelLocal",on&&approval=="");}
   async Task Decide(string choice){

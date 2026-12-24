@@ -5,6 +5,8 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { base, config, putConfig, Store, uuid } from './store.mjs';
+import {Diagnostics} from './diagnostics.mjs';
+import {Connection} from './connection.mjs';
 import { Client, peerFolder } from './client.mjs';
 import {downloadProject} from './archive.mjs';
 import {stageUpdate,applyUpdate,acknowledge} from './update.mjs';
@@ -49,12 +51,19 @@ async function installPlugin(check=false){
 export class Desktop {
   constructor(home=base,event=()=>{},options={}){
     this.home=home;
-    this.event=event;
+    this.log=new Diagnostics(home);
+    this.event=(name,data)=>{
+      if(name==='paired'||name==='pairFailed'||name==='warning'||name==='inviteEnd')
+        this.log.record(name,{error:name==='pairFailed'?'配对失败':name==='warning'?data.message:undefined});
+      if(name==='paired'){this.connection.reset();if(this.connection.timer)this.connection.kick();}
+      event(name,data);
+    };
     this.options=options;
     this.name=localName(home);
     this.jobs=new Map();
     this.live=new Map();
-    this.pairClient=new PairClient(home,event);
+    this.pairClient=new PairClient(home,this.event);
+    this.connection=new Connection(this);
   }
   get peer(){return config(this.home,'peer');}
   get active(){return this.receiver?.active;}
@@ -63,11 +72,18 @@ export class Desktop {
     const receiver=this.receiver;
     const direct=authorized(previous),peer=this.peer;
     const records=receiver?.records||devices(previous);
+    const controllers=presence(records,receiver,direct);
+    if(receiver)controllers.forEach((row,i)=>{
+      const c=receiver.clients.get(row.id);
+      if(!c||!c.seen||row.online===c.lastOnline)return;
+      this.log.record(row.online?'online':'offline',{index:i+1,online:row.online,direct:row.auto,busy:row.busy});
+      c.lastOnline=row.online;
+    });
     const plugin=config(path.join(this.home,'lan-marketplace','plugins','lan-agent','.codex-plugin'),'plugin');
     return {
       ips:(this.options.addresses||addresses)(),root:receiver?.root||previous?.root||'',
       ip:receiver?.scope.ip||previous?.ip||'',legacy:!!previous&&!previous.scoped,hasController:!!previous?.paired,trusted:!!receiver?.trusted,temporary:!!receiver?.temporary,
-      name:this.name,node:process.versions.node,peerName:peer?.name||'',controllers:presence(records,receiver,direct),pairing:!!this.pairClient.socket,
+      name:this.name,node:process.versions.node,peerName:peer?.name||'',controllers,connection:this.connection.snapshot(peer),pairing:!!this.pairClient.socket,
       direct,controller:previous?.controller||'',discovering:!!this.offer,
       receiving:!!receiver,write:receiver?receiver.write:direct&&previous.direct.write,
       peer:peer?.ip||'',peerId:peer?path.basename(peerFolder(this.home,'mirror',peer.key)):'',
@@ -210,7 +226,8 @@ export class Desktop {
         c.temporary=trust===true&&records.length===1;
       }
       if(!records.length)group.add({id:primary,key,name:'操控端',ip:'',auto:false},true);
-      group.server=await serve(scope,(...args)=>group.handle(...args),identity=>group.clients.get(identity)?.record.key);
+      group.server=await serve(scope,(...args)=>group.handle(...args),identity=>group.clients.get(identity)?.record.key,
+        error=>this.log.record('incoming',{error}));
       scope.port=group.server.address().port;
       if(this.closing)throw Error('窗口已关闭');
       const host=group.host;
@@ -260,6 +277,7 @@ export class Desktop {
   }
   async useClient(fn){
     if(this.pairClient.socket)throw Error('正在等待新配对，暂不连接原设备。');
+    if(this.connection.snapshot(this.peer)?.paused)throw Error('本窗口已暂时断开。请点“一键续连”。');
     const client=new Client(this.home);
     client.onPartial=(id,text)=>{if(text)this.live.set(id,text);else this.live.delete(id);};
     try {return await fn(client);} finally{client.close();}
@@ -288,7 +306,31 @@ export class Desktop {
       db.list().map(item=>({...item,archive,current,source:sources.get(archive)||''})))).sort((a,b)=>b.updated.localeCompare(a.updated));
   }
   async handle(op,p={}){
+    const start=Date.now();
+    const index=op==='manage'?devices(config(this.home,'host')).findIndex(x=>x.id===p.id)+1:undefined;
+    try{
+      const result=await this.dispatch(op,p);
+      if(!['network','state','read','list','sync','recordsFolder'].includes(op))
+        this.log.record(op,{durationMs:Date.now()-start,index,action:p.action,direct:result?.direct});
+      return result;
+    }catch(error){
+      this.log.record(op,{error,index,action:p.action,durationMs:Date.now()-start});
+      throw error;
+    }
+  }
+  async dispatch(op,p){
     switch(op){
+      case 'export':{
+        const state=this.state();
+        return this.log.report({...state,peerOnline:!state.connection?undefined:state.connection.state==='online',peerDirect:state.connection?.direct,peerPaused:state.connection?.paused});
+      }
+      case 'pausePeer':
+        if(this.sending||this.jobs.size||this.sampling)throw Error('请先完成当前发送或传输。');
+        this.connection.pause();
+        return this.state();
+      case 'reconnect':
+        await this.connection.probe(true);
+        return this.state();
       case 'queueUpdate':
         if(this.update||this.receiver||this.starting||this.pairClient.socket||this.sending||this.sampling||this.jobs.size)
           throw Error('请先结束接收、配对和传输。');
@@ -352,8 +394,10 @@ export class Desktop {
       }
       case 'forget':{
         this.pairClient.cancel();
+        const leaving=this.connection.leave(false).catch(()=>{});
         const f=path.join(this.home,'peer.json');
         if(fs.existsSync(f))fs.unlinkSync(f);
+        await leaving;
         return this.state();
       }
       case 'diagnose':
@@ -378,9 +422,13 @@ export class Desktop {
           throw Error('被控端与原配对不一致，已保留原地址。');
         next.name=displayName(info.deviceName)||current.name;
         putConfig(this.home,'peer',next);
+        this.connection.reset();
+        if(this.connection.timer)this.connection.kick();
         return this.state();
       }
-      case 'status':return this.useClient(c=>c.action('remote_status'));
+      case 'status':
+        if(!this.peer)throw Object.assign(Error('请先在 LAN Agent 的“连接电脑”页面配对。'),{code:'ENOTPAIRED'});
+        return this.connection.probe();
       case 'video':{
         if(this.sampling)throw Error('请等待当前视频处理完成。');
         const controller=this.sampling=new AbortController();
@@ -454,6 +502,8 @@ export class Desktop {
 function run(){
   const send=obj=>process.stdout.write(JSON.stringify(obj)+'\n');
   const app=new Desktop(base,(event,data)=>send({event,data}));
+  app.log.record('startup');
+  app.connection.start();
   const input=createInterface({input:process.stdin});
   input.on('line',async line=>{
     let id;
@@ -468,9 +518,11 @@ function run(){
   });
   input.on('close',async()=>{
     app.closing=true;
+    app.log.record('shutdown');
+    const leaving=app.connection.leave().catch(()=>{});
     await app.handle('abortSend');
     await app.handle('cancelDownloads');
-    await app.stop();
+    await Promise.all([leaving,app.stop()]);
     if(app.update)await applyUpdate(app.update);
     process.exit(0);
   });

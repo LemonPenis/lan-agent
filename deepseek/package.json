@@ -1,6 +1,6 @@
 {
   "name": "dsh-lan-agent",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "LAN Agent remote project tools",
   "private": true,
   "type": "module",

@@ -11,35 +11,42 @@ import { download } from './files.mjs';
 export function peerFolder(home,role,key){
   return join(home,role,createHash('sha256').update(key).digest('hex').slice(0,20));
 }
+// Shared by the window heartbeat and the normal chat client. A status probe
+// must not open the local chat database or depend on its availability.
+export function transport(home,peer,valid=()=>true){
+  const infoCommand=()=>({op:'info',deviceName:localName(home)});
+  const remember=info=>{
+    const name=displayName(info.deviceName);
+    const current=config(home,'peer');
+    if(valid()&&current?.key===peer.key&&name&&current.name!==name)
+      putConfig(home,'peer',{...current,name});
+    return info;
+  };
+  return async cmd=>{
+    // Never replay a task, upload or approval after a transport error.
+    if(!['info','list','sync'].includes(cmd.op))return request(peer,cmd);
+    const probe=()=>({...infoCommand(),...(cmd.op==='info'?cmd:{})});
+    try{return cmd.op==='info'?remember(await request(peer,probe(),2800)):await request(peer,cmd,2800);}
+    catch(error){
+      if(!error.beforeConnect||!valid())throw error;
+      const found=await locate(peer);
+      if(!found||!valid())throw error;
+      found.identity=peer.identity;
+      const info=await request(found,probe(),2800);
+      const current=config(home,'peer');
+      if(!valid()||current?.key!==peer.key||info.direct!==true||info.scope!=='project-files-v1'||info.protocol!==1)throw error;
+      if(current.ip===peer.ip&&current.port===peer.port)putConfig(home,'peer',{...current,ip:found.ip});
+      peer=found;
+      return cmd.op==='info'?remember(info):request(peer,cmd);
+    }
+  };
+}
+
 export class Client {
   constructor(home,peer=config(home,'peer')){
     if(!peer) throw Error('请先在 LAN Agent 的“连接电脑”页面配对。');
     this.db=new Store(peerFolder(home,'mirror',peer.key));
-    const infoCommand=()=>({op:'info',deviceName:localName(home)});
-    const remember=info=>{
-      const name=displayName(info.deviceName);
-      const current=config(home,'peer');
-      if(current?.key===peer.key&&name&&current.name!==name)putConfig(home,'peer',{...current,name});
-      return info;
-    };
-    this.request=async cmd=>{
-      // Retry only read operations which never reached a TLS peer. In particular
-      // never retry a task, an upload or an approval after a transport error.
-      if(!['info','list','sync'].includes(cmd.op))return request(peer,cmd);
-      try{return cmd.op==='info'?remember(await request(peer,infoCommand(),2800)):await request(peer,cmd,2800);}
-      catch(error){
-        if(!error.beforeConnect)throw error;
-        const found=await locate(peer);
-        if(!found)throw error;
-        found.identity=peer.identity;
-        const info=await request(found,infoCommand(),2800);
-        const current=config(home,'peer');
-        if(current?.key!==peer.key||info.direct!==true)throw error;
-        if(current.ip===peer.ip&&current.port===peer.port)putConfig(home,'peer',{...current,ip:found.ip});
-        peer=found;
-        return cmd.op==='info'?remember(info):request(peer,cmd);
-      }
-    };
+    this.request=transport(home,peer);
   }
   close(){this.db.close();}
   async sync(id) {

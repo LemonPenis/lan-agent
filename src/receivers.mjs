@@ -27,7 +27,7 @@ export class Receivers{
   add(record,placeholder=false){
     const {app,root,write}=this;
     const db=new Store(peerFolder(app.home,'inbox',record.key));
-    const client={record,placeholder,db,seen:0,temporary:false,grants:new Set()};
+    const client={record,placeholder,db,seen:0,windows:new Map(),activity:0,temporary:false,grants:new Set()};
     const approve=x=>app.approve(x,client);
     client.host=new Host({db,root,write,execute:app.options.execute,approve,
       log:detail=>app.event('activity',{detail,device:client.record.name})});
@@ -98,9 +98,21 @@ export class Receivers{
     try{unchanged=folderId(this.root)===this.id;}catch{}
     if(!unchanged)throw Error('被控端项目目录已变化，请检查原项目。');
     const {host,archive,record}=client;
-    client.seen=Date.now();
+    const at=Date.now();
+    if(cmd.op==='info'&&typeof cmd.window==='string'&&/^[a-f0-9-]{36}$/.test(cmd.window)){
+      client.windows.delete(cmd.window);
+      if(cmd.phase!=='closing'){
+        if(client.windows.size>=8)client.windows.delete(client.windows.keys().next().value);
+        client.windows.set(cmd.window,{at,paused:cmd.phase==='paused'});
+        if(cmd.phase==='reconnect')app.log.record('inboundReconnect',{
+          index:this.records.indexOf(record)+1,direct:record.auto,online:true,busy:!!this.active
+        });
+        client.seen=at;
+      }else if(!client.windows.size)client.activity=0;
+    }else client.seen=client.activity=at;
     const name=cmd.op==='info'&&typeof cmd.deviceName==='string'?displayName(cmd.deviceName):'';
     if(!client.placeholder&&(record.ip!==ip||(name&&record.name!==name))){
+      if(record.ip!==ip)app.log.record('presence',{index:this.records.indexOf(record)+1,changed:!!record.ip,online:true});
       record.ip=ip;if(name)record.name=name;
       writeDevices(app.home,this.saved,this.records);
     }
@@ -111,7 +123,10 @@ export class Receivers{
     if(cmd.op==='ask'&&archive.active||cmd.op==='zipStart'&&host.active)throw Error('请先等待当前任务或传输结束。');
     if(['zipStart','zipStatus','zipRead','zipEnd'].includes(cmd.op))return archive.handle(cmd);
     const result=host.handle(cmd);
-    if(cmd.op==='ask')app.event('activity',{id:result.id,status:result.status,device:record.name});
+    if(cmd.op==='ask'){
+      app.log.record('presence',{index:this.records.indexOf(record)+1,busy:true,online:true,direct:record.auto});
+      app.event('activity',{id:result.id,status:result.status,device:record.name});
+    }
     return result;
   }
   async close(){

@@ -46,7 +46,7 @@ function readOne(socket, callback) {
     catch { socket.destroy(Error('无法解析消息')); }
   });
 }
-export function serve({ip,port,key}, handle, lookup=null) {
+export function serve({ip,port,key}, handle, lookup=null, report=null) {
   if(!localIP(ip)) throw Error('只允许绑定一个指定的内网地址。');
   const sockets=new Set(),authenticated=new WeakMap();
   const server=tls.createServer({...tlsProfile, dhparam:'auto', handshakeTimeout:5000,
@@ -68,7 +68,16 @@ export function serve({ip,port,key}, handle, lookup=null) {
       }
     });
   });
-  server.maxConnections=12;
+  if(report){
+    let last=0;
+    server.on('tlsClientError',error=>{
+      // Unauthenticated traffic must not fill the local log.
+      if(Date.now()-last<15000)return;
+      last=Date.now();
+      report(error);
+    });
+  }
+  server.maxConnections=48;
   server.on('connection',socket=>{
     sockets.add(socket);
     socket.once('close',()=>sockets.delete(socket));
@@ -90,10 +99,12 @@ export function request(peer, command, connectTimeout=16000) {
       pskCallback:()=>({identity:peer.identity||'lan-agent-1',psk:Buffer.from(key,'base64url')})
     },()=>{connected=true;clearTimeout(handshake);socket.write(data);});
     const handshake=setTimeout(()=>socket.destroy(Error('连接超时')),connectTimeout);
-    const failed=message=>reject(Object.assign(Error(message),{beforeConnect:!connected}));
+    const failed=(message,code)=>reject(Object.assign(Error(message),{beforeConnect:!connected,code}));
     const deadline=setTimeout(()=>socket.destroy(Error('远端超时')),16000);
-    socket.on('error',e=>failed('无法连接被控端，请检查地址、配对与接收窗口。'+(e.code||e.message)));
-    socket.on('close',()=>{clearTimeout(handshake);clearTimeout(deadline);failed('远端已断开，请重新同步。');});
+    socket.on('error',e=>failed('无法连接被控端，请检查地址、配对与接收窗口。'+(e.code||e.message),
+      /UNKNOWN_PSK|DECRYPT_ERROR|BAD_RECORD_MAC|HANDSHAKE_FAILURE/.test(e.code||'')?'EPEERAUTH':
+        e.code||(/超时/.test(e.message)?'ETIMEDOUT':'ECONNRESET')));
+    socket.on('close',()=>{clearTimeout(handshake);clearTimeout(deadline);failed('远端已断开，请重新同步。','ECONNRESET');});
     readOne(socket,res=>{
       socket.end();
       if(res.ok) resolve(res.result); else reject(Error(res.error||'请求失败'));

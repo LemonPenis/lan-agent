@@ -88,8 +88,8 @@ namespace Lan {
       await RestoreDirect(false);
       if(closing||updating||refreshing)return;
       if(!locked&&++ticks%4!=0)return;
-      bool auto=IsChecked("Auto")&&paired;
-      bool follow=page=="Chat"&&Outgoing&&paired&&locked&&!archived&&Shown("CancelRemote");
+      bool auto=IsChecked("Auto")&&paired&&!peerPaused&&!pairing;
+      bool follow=page=="Chat"&&Outgoing&&paired&&!peerPaused&&!pairing&&locked&&!archived&&Shown("CancelRemote");
       try{
         if(auto||follow||page=="Chat")await Refresh(auto||follow,false,follow&&!auto?current:"");
       }catch(Exception err){Note(err.Message,true);}
@@ -108,17 +108,18 @@ namespace Lan {
     Show("NoChats",count==0);
   }
   void UpdateComposer(){
-    Show("Composer",Outgoing&&paired&&!archived);
+    Show("Composer",Outgoing&&paired&&!archived&&!peerPaused&&!pairing);
+    Show("ResumeBanner",Outgoing&&paired&&!pairing&&(peerPaused||peerLost));
     Enable("Send",!locked&&!sending&&!preparing);
     Show("New",Outgoing);
-    Show("ProjectZip",Outgoing&&paired&&!archived);
-    Enable("Auto",paired);
+    Show("ProjectZip",Outgoing&&paired&&!archived&&!peerPaused&&!pairing);
+    Enable("Auto",paired&&!peerPaused&&!pairing);
     if(!paired)Btn("New").Content="去连接电脑";else Btn("New").Content="＋ 新会话";
   }
   void ClearChat(){
     current=archive=updated=signature=partialText=selectedTitle="";
     ClearMedia();
-    Label("ChatState").Text=paired&&Outgoing?"直连":"记录";
+    Label("ChatState").Text=paired&&Outgoing?"远程":"记录";
     archived=locked=false;
     Get<ListBox>("Chats").Items.Clear();Show("NoChats",true);
     Show("CancelRemote",false);
@@ -158,7 +159,18 @@ namespace Lan {
     if(refreshing)return;
     refreshing=true;
     try{
-      if(online)try{await api.Call("sync",new{id=focus});if(Label("PeerBadge").Text!="●  被控端可直连")Label("PeerBadge").Text="●  被控端在线";if(showResult)Note("本机副本已更新。");}catch(Exception e){PeerOffline();Note("当前显示离线记录。"+e.Message,true);if(page!="Chat")return;online=false;}
+      if(online&&(peerPaused||pairing)){
+        if(showResult)Note("会话已暂停，请先续连或完成配对。");
+        online=false;
+      }
+      if(online)try{
+        await api.Call("sync",new{id=focus});
+        if(showResult)Note("本机副本已更新。");
+      }catch(Exception e){
+        Note("同步未完成，当前显示本机记录。"+e.Message,true);
+        if(page!="Chat")return;
+        online=false;
+      }
       if(page!="Chat")return;
       string kind=Kind;
       var rows=(object[])await api.Call("list",new{kind});

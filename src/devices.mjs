@@ -35,11 +35,15 @@ export function writeDevices(home,saved,records){
   if(!controllers.some(c=>c.auto))delete saved.direct;
   putConfig(home,'host',saved);
 }
+export const onlineFor=20000;
 export function presence(records,receiver,automatic,now=Date.now()){
   return records.map(({id,name,ip,auto})=>{
     const client=receiver?.clients.get(id);
     const seen=client?.seen||0;
+    const recent=t=>!!t&&now>=t&&now-t<onlineFor;
+    const windows=[...(client?.windows?.values()||[])].filter(w=>recent(w.at));
+    const online=windows.length>0||recent(client?.activity);
     return {id,name,ip,auto:automatic&&!!auto,temporary:!!client?.temporary,
-      online:!!seen&&now-seen<26000,busy:!!(client?.host.active||client?.archive.active),seen};
+      online,windowOpen:windows.length>0,paused:windows.length>0&&windows.every(w=>w.paused),busy:!!(client?.host.active||client?.archive.active),seen};
   });
 }

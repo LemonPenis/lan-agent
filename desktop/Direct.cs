@@ -5,9 +5,9 @@ using System.Windows.Controls;
 
 namespace Lan {
  internal partial class Shell {
-  bool direct,paused,reconnecting,checking,settingLink;
+  bool direct,paused,reconnecting,settingLink;
   string peerId="",controller="";
-  DateTime nextRestore=DateTime.MinValue,nextCheck=DateTime.MinValue;
+  DateTime nextRestore=DateTime.MinValue;
 
   void SetupDirect(){
     Action("PairDirect",()=>Decide("direct"));
@@ -38,7 +38,7 @@ namespace Lan {
     Label("HostBadge").Text=receiving?(direct?"●  直连已开启":"●  正在接收"):direct?(paused?"●  直连已暂停":"●  等待直连"):"●  接收已关闭";
     Label("HostBadge").Foreground=ColorOf(receiving?"#087568":"#637889");
     Label("LinkTitle").Text=known?"操控端  ·  "+all.Length+" 台":"首次配对";
-    Label("CodeHint").Text=known?"可分别授权或移除。每台电脑的会话独立，项目文件共享，整包下载需单独批准。":
+    Label("CodeHint").Text=known?"已允许直连表示授权。窗口打开后自动报到，约 20 秒未收到联系会标为连接中断。项目文件共享。":
       receiving?"在操控端查找本机并请求连接，核对校验字样后选择“配对并开启直连”。":"开始接收后自动开放两分钟配对。";
     Show("Copy",known||receiving);
     Enable("Copy",!settingLink&&!reconnecting);
@@ -84,33 +84,6 @@ namespace Lan {
       Label("Activity").Text="直连暂不可用，请检查项目、网卡及 Codex 登录。";
       Note("直连未恢复。"+failure,true);
     }
-  }
-  // Status checks never create a chat or submit a model request.
-  async Task ProbePeer(){
-    if(checking||!paired||closing||busy>0||DateTime.UtcNow<nextCheck)return;
-    nextCheck=DateTime.UtcNow.AddSeconds(8);
-    checking=true;
-    string id=peerId;
-    try{
-      var info=await api.Call("status");
-      if(id!=peerId||closing)return;
-      DisplayPeer(info);
-    }catch{
-      if(id==peerId&&!closing)PeerOffline();
-    }finally{checking=false;}
-  }
-  void PeerOffline(){
-    Label("PeerInfo").Text="已保存配对，任务端口暂时不可达。请检查被控端是否正在接收，地址有变化时可点“修复地址”。";
-    Label("PeerBadge").Text="●  等待被控端上线";
-    Label("PeerBadge").Foreground=ColorOf("#637889");
-  }
-  void DisplayPeer(dynamic info){
-    var values=(IDictionary<string,object>)info;
-    bool automatic=values.ContainsKey("direct")&&(bool)values["direct"];
-    if(values.ContainsKey("deviceName"))Label("Peer").Text=(string)values["deviceName"];
-    Label("PeerInfo").Text=(automatic?"在线直连":"在线")+"  ·  "+((string)info.mode=="read-only"?"只读":"项目可写")+((bool)info.busy?"  ·  任务进行中":"  ·  空闲");
-    Label("PeerBadge").Text=automatic?"●  被控端可直连":"●  被控端在线";
-    Label("PeerBadge").Foreground=ColorOf("#087568");
   }
  }
 }
