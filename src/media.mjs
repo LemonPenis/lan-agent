@@ -63,7 +63,7 @@ export function mediaCards(media,originals){
 export function mediaInputs(media,paths=[]){
   return media.flatMap((m,i)=>{
     const description=m.kind==='video'?'视频采样画面，时间（秒）为 '+m.frames.map(f=>f.seconds).join('、')+'。未提供音轨或逐帧内容。':'图片';
-    const location=paths[i]?'原件已保存到项目 '+paths[i]:'仅供本轮视觉分析。';
+    const location=paths[i]?'原件已保存到项目 '+paths[i]:'这是分析预览，未保存原件。';
     return [{type:'text',text:'附件 '+(i+1)+'「'+m.name+'」 '+description+' '+location,text_elements:[]},
       ...m.frames.map(f=>({type:'image',url:'data:image/jpeg;base64,'+f.jpeg}))];
   });
@@ -79,6 +79,7 @@ export function receiveOriginals(root,media,active,signal){
   const folder=randomUUID(),dir=path.join(base,folder);
   fs.mkdirSync(dir);
   const created=[];
+  active.hashes=[];
   const files=media.map((m,i)=>(i+1)+'-'+m.name);
   return new Promise((resolve,reject)=>{
     let index=0,offset=0,timer,fd,hash,closed=false;
@@ -116,6 +117,7 @@ export function receiveOriginals(root,media,active,signal){
         hash.update(buf);offset+=buf.length;
         if(offset===m.size){
           if(hash.digest('hex')!==req.sha256)throw Error('原件校验失败。');
+          active.hashes.push(req.sha256);
           fs.closeSync(fd);fd=null;index++;offset=0;
         }
         if(index===media.length)finish();else reset();

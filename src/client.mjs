@@ -88,7 +88,7 @@ export class Client {
         const originals=args.originals??false;
         const media=validateMedia(args.media,originals);
         if(media.length&&info.media!==1)throw Error('被控端不支持媒体，请在两端使用 0.4.0 或更新版本。');
-        if(originals&&info.mode!=='workspace-write')throw Error('被控端是只读模式。取消“同时发送原件”后可直接分析画面。');
+        if(originals&&info.mode!=='workspace-write')throw Error('被控端是只读模式。取消“保存原件到被控端”后可直接分析画面。');
         const requestId=uuid(args.requestId??randomUUID());
         const id=uuid(args.id??requestId);
         try {

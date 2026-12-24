@@ -13,7 +13,9 @@ const events={
   pausePeer:'暂停连接',presence:'检查在线状态',
   online:'上线',offline:'离线',heartbeat:'在线心跳',probe:'探测连接',state:'读取状态',
   ask:'发送任务',sync:'同步记录',list:'记录列表',read:'读取记录',recordsFolder:'查看记录目录',
-  cancelLocal:'本机中止',cancelRemote:'请求中止',abortSend:'停止发送',video:'准备媒体',
+  cancelLocal:'本机中止',cancelRemote:'请求中止',abortSend:'停止发送',video:'视频取帧',
+  sendOriginal:'选择发送原件',sendPreview:'选择发送预览',previewOnly:'收到图片预览',saveOriginal:'保存原件',
+  reuseImage:'续聊读取图片',cutout:'轮廓抠图',inputDirectory:'定位原件目录',
   projectZip:'项目打包',download:'下载',cancelDownloads:'停止下载',
   diagnose:'插件检测',install:'安装插件',deepseek:'准备 DeepSeek 插件',queueUpdate:'准备更新',
   updateReady:'更新就绪',export:'导出诊断',warning:'窗口提示'
@@ -22,6 +24,11 @@ const actions={remove:'移除',direct:'开启直连',confirm:'逐次确认'};
 // The text of an error, including errors returned by another machine, never
 // enters a log entry. Only these predefined categories may reach the export.
 const reasons={
+  videoTools:['未检测到视频取帧工具',/FFmpeg|FFprobe/i],
+  video:['视频解码失败',/视频提取画面|本地视频文件/],
+  media:['原件或预览无效',/原件校验|媒体格式|图片数据|图片尺寸|原件长度|原件分块/],
+  missingImage:['图片已改变或不存在',/EIMAGECHANGED|ENOENT/],
+  image:['图像处理失败',/EIMAGERENDER|轮廓无效|图像处理/],
   credentials:['原配对身份未通过验证',/EPEERAUTH/i],
   unpaired:['未保存配对',/ENOTPAIRED/i],
   scope:['被控端不支持项目隔离',/EPEERSCOPE/i],
@@ -120,7 +127,7 @@ export class Diagnostics {
       appendFileSync(this.file,line,{encoding:'utf8',mode:0o600});
     }catch{this.writeFailed=true;}
   }
-  report(state={},version='0.7.1'){
+  report(state={},version='0.7.2'){
     const release=typeof version==='string'&&/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version)?version:'未知';
     const rows=[...read(this.previous),...read(this.file)].slice(-300);
     const clients=Array.isArray(state.controllers)?state.controllers.slice(0,32):[];

@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { uuid } from './store.mjs';
 import { publish, readChunk } from './files.mjs';
-import {validateMedia,mediaInputs,mediaCards,receiveOriginals} from './media.mjs';
+import {validateMedia,mediaCards,receiveOriginals} from './media.mjs';
+import {Pictures} from './images.mjs';
 import { runCodex,remoteModel,remoteEffort } from './codex.mjs';
 
 const running=['confirming','uploading','running'];
 export class Host {
-  constructor({db,root,write=false,approve,execute=runCodex,log=()=>{}}) {
-    Object.assign(this,{db,root,write,approve,execute,log});
+  constructor({db,root,write=false,approve,execute=runCodex,log=()=>{},diagnose=()=>{}}) {
+    Object.assign(this,{db,root,write,approve,execute,log,diagnose});
+    this.pictures=new Pictures(root,write,diagnose);
     for(const {id,status} of db.list()) if(running.includes(status)){
       const chat=db.read(id);
       chat.status='interrupted';
@@ -22,7 +24,7 @@ export class Host {
   }
   handle(req){
     switch(req.op){
-      case 'info':return {protocol:1,scope:'project-files-v1',media:1,model:remoteModel,effort:remoteEffort,mode:this.write?'workspace-write':'read-only',busy:!!this.active};
+      case 'info':return {protocol:1,scope:'project-files-v1',media:1,imageFollowup:1,model:remoteModel,effort:remoteEffort,mode:this.write?'workspace-write':'read-only',busy:!!this.active};
       case 'list':return this.db.list();
       case 'sync':{
         const chat=this.get(req.id);
@@ -32,7 +34,7 @@ export class Host {
         for (const m of chat.messages.slice(since)){
           size+=Buffer.byteLength(JSON.stringify(m));
           if(size>5_000_000 && page.length) break;
-          const {original, ...visible}=m;
+          const {original,inputFolder,...visible}=m;
           page.push(visible);
         }
         return {id:chat.id,title:chat.title,updated:chat.updated,rev:chat.rev,status:chat.status,
@@ -90,7 +92,8 @@ export class Host {
     return {id,status:chat.status};
   }
   async run(chat,prompt,signal,media,originals){
-    const emit=(role,content)=>{
+    let images;
+    const emit=(role,content,extra={})=>{
       if(role==='delta'){
         this.active.partial=(this.active.partial+content).slice(0,50000);
         return;
@@ -98,15 +101,19 @@ export class Host {
       this.active.partial='';
       if(role==='thread') chat.threadId=uuid(content);
       else {
-        const text=String(content).slice(0,500000);
+        let text=String(content).slice(0,500000);
+        if(role==='agent'&&images?.outputs?.length){
+          for(const file of images.outputs.splice(0))
+            if(!text.split(/\r?\n/).some(x=>x.trim()==='LAN_FILE: '+file))text+='\nLAN_FILE: '+file;
+        }
         const data=role==='agent'?publish(this.root,chat,text):{text};
-        chat.messages.push({role,...data,at:new Date().toISOString()});
+        chat.messages.push({role,...data,...extra,at:new Date().toISOString()});
       }
       this.db.commit(chat);
     };
     try {
       const details=media.map(m=>m.name+' · '+(m.kind==='video'?m.frames.length+' 帧':'图片')+' · '+Math.ceil(m.size/1024)+' KB').join('\n');
-      const label=originals?'将原件写入项目 LAN-Input，并发送分析画面':'仅发送分析画面，不保存原件';
+      const label=originals?'将原件写入项目 LAN-Input，并发送分析画面':'仅发送预览，不保存原件。图片在本次接收期间可供同一会话追问';
       if(!await this.approve({id:chat.id,prompt:details?label+'\n'+details+'\n\n'+prompt:prompt,signal})){
         chat.status=signal.aborted?'stopped':'declined';
         emit('system',signal.aborted?'已停止':'被控端未同意本轮任务。');
@@ -117,29 +124,41 @@ export class Host {
       let paths=[];
       if(originals){
         chat.status='uploading';this.db.commit(chat);
-        paths=await receiveOriginals(this.root,media,job,signal);
+        try{paths=await receiveOriginals(this.root,media,job,signal);}
+        catch(error){this.diagnose('saveOriginal',{error});throw error;}
+        this.diagnose('saveOriginal');
         job.waiting=false;signal.throwIfAborted();
-        emit('system','已接收原件\n'+paths.join('\n'));
+        emit('system','已将原件保存到被控端项目\n'+paths.join('\n'),{inputFolder:paths[0].split('/')[1]});
       }
       chat.messages.find(m=>m.requestId===job.requestId).approved=true;
+      if(media.length){
+        this.pictures.remember(chat,media,paths,job);
+        if(!originals&&media.some(m=>m.kind==='image')){
+          this.diagnose('previewOnly');
+          emit('system','已接收图片预览，可在本次接收期间继续追问。原件未保存，抠图请重新添加并选“保存原件到被控端”。');
+        }
+      }
       chat.status='running';
       this.db.commit(chat);
       const index=chat.messages.length;
       const history=chat.messages.filter(m=>m.role==='agent'||(m.role==='user'&&m.approved&&m.requestId!==job.requestId))
-        .map(m=>m.media?.length?{...m,text:m.text+'\n之前的附件（本轮不包含原画面） '+m.media.map(x=>x.name).join('、')}:m);
-      await this.execute({root:this.root,write:this.write,threadId:chat.threadId,history,prompt,inputs:mediaInputs(media,paths),emit,signal});
+        .map(m=>m.media?.length?{...m,text:m.text+'\n之前的附件（可用画面以本轮输入为准） '+m.media.map(x=>x.name).join('、')}:m);
+      images=await this.pictures.context(chat,media,paths,job,signal);
+      signal.throwIfAborted();
+      await this.execute({root:this.root,write:this.write,threadId:chat.threadId,history,prompt,inputs:images.inputs,cutout:images.cutout,emit,signal});
       if(!signal.aborted&&!chat.messages.slice(index).some(m=>m.role==='agent'))
         throw Error('被控端没有返回最终回复');
       chat.status=signal.aborted?'stopped':'completed';
     } catch(e) {
       chat.status=signal.aborted?'stopped':'failed';
       this.log('任务中止 '+e.message);
-      emit('error',signal.aborted?'本轮已停止':e.message?.startsWith('被控端无法启用')?e.message:'本轮执行失败，请查看被控端接收窗口。');
+      emit('error',signal.aborted?'本轮已停止':this.active.waiting?'原件未保存，请检查项目权限、文件格式和磁盘空间。':e.message?.startsWith('被控端无法启用')?e.message:'本轮执行失败，请查看被控端接收窗口。');
     } finally { this.db.commit(chat); this.log(chat.id+' '+chat.status); }
   }
   async shutdown(){
     this.active?.controller.abort();
     await this.active?.job;
+    this.pictures.cache.clear();
   }
   // A locally selected native thread is read-only on the peer. Publish only user-visible text.
   exportNative(threadId, messages) {

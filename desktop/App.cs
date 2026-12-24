@@ -15,7 +15,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
-[assembly:AssemblyVersion("0.7.1.0")]
+[assembly:AssemblyVersion("0.7.2.0")]
 [assembly:AssemblyProduct("LAN Agent")]
 [assembly:AssemblyTitle("LAN Agent · 远程项目")]
 
@@ -105,12 +105,12 @@ namespace Lan {
       var devices=await api.Call("discover");
       foreach(dynamic entry in devices)list.Items.Add(new ComboBoxItem{Content=entry.name+"  ·  "+entry.ip,Tag=entry.id});
       if(list.Items.Count>0)list.SelectedIndex=0;
-      Note(list.Items.Count==0?"首次配对请在被控端点“允许配对”或“添加操控端”。已有配对时点“检查连接”。":"选择对方，再点请求连接。");
+      Note(list.Items.Count==0?"首次配对请在被控端点“允许配对”或“添加操控端”。已有配对时点“一键续连”。":"选择对方，再点请求连接。");
     });
     Action("Pair",async()=>{
       var entry=Get<ComboBox>("Devices").SelectedItem as ComboBoxItem;
-      if(entry==null)throw new Exception("请先查找附近的被控端。");
-      if(paired&&!Confirm("连接成功后切换到新的被控端，保留旧记录。继续吗？"))return;
+      if(entry==null)throw new Exception(paired?"继续使用原配对请点“一键续连”。更换被控端时请先查找电脑。":"请先查找附近的被控端。");
+      if(paired&&!Confirm("要继续原会话，请选“否”再点“一键续连”。地址变更时可用“修复地址”。\n\n与「"+entry.Content+"」新建配对会替换本机当前连接。即使是同一台电脑，也会生成独立的配对记录，旧会话只能离线查看。\n\n确定新建配对吗？"))return;
       var info=await api.Call("connect",new{id=entry.Tag});
       pairing=true;Show("PeerActions",false);Show("PeerOptions",false);Show("RepairPane",false);UpdateComposer();
       Label("Match").Text="核对  "+info.match+"  ·  请在被控端确认";
@@ -286,6 +286,8 @@ namespace Lan {
       Show("Trust",!zipQuestion);Show("PairDirect",pairQuestion);
       Label("ConfirmTitle").Text=zipQuestion?"允许下载整个共享项目？":pairQuestion?"确认附近电脑":"收到远程任务";
       Label("ExplainTrust").Text=pairQuestion?"请核对校验字样。配对后操控端可读取本次配对记录和已发布文件。开启直连后，每次打开本窗口都允许它按上方权限使用本机 Codex 额度，无需再次确认。":"信任仅对当前会话有效，随时可恢复逐次确认。";
+      if(pairQuestion&&listedNames.Contains((string)data.name))
+        Label("ExplainTrust").Text="已有同名配对。继续会新增一条授权。若只想续连，请拒绝并在操控端点“一键续连”。\n"+Label("ExplainTrust").Text;
       if(zipQuestion)Label("ExplainTrust").Text="即使已经信任此电脑，每次整包下载也需要单独批准。";
       Btn("Allow").Content=zipQuestion?"仅允许本次下载":pairQuestion?"逐次确认":"允许一次";
       Btn("Trust").Content=pairQuestion?"仅本次信任":"信任此会话";
@@ -317,6 +319,7 @@ namespace Lan {
     else if(name=="exit"){Note((string)data,true);SetActive(false);receiving=false;Label("HostBadge").Text="●  接收已关闭";}
   }
   [STAThread] public static int Main(string[] args){
+    if(args.Length==1&&args[0]=="--lan-image-worker")return ImageWorker.Run();
     try{
 #if PREVIEW
       if(args.Length==2&&args[0]=="--verify"){

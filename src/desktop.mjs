@@ -8,6 +8,7 @@ import { base, config, putConfig, Store, uuid } from './store.mjs';
 import {Diagnostics} from './diagnostics.mjs';
 import {Connection} from './connection.mjs';
 import { Client, peerFolder } from './client.mjs';
+import {inputDirectory} from './images.mjs';
 import {downloadProject} from './archive.mjs';
 import {stageUpdate,applyUpdate,acknowledge} from './update.mjs';
 import {authorized,folderId,permission,restoreAddress} from './direct.mjs';
@@ -440,16 +441,23 @@ export class Desktop {
         return c.syncAll();
       });
       case 'list':return this.list(p.kind);
+      case 'inputDirectory':return this.local('inbox',p.archive,(db,{current})=>{
+        if(!current||!this.receiver)throw Error('请在当前项目接收期间查看原件。');
+        const msg=db.read(uuid(p.id))?.messages.find(m=>m.role==='system'&&m.inputFolder===p.folder);
+        if(!msg)throw Error('没有找到该会话的原件。');
+        return inputDirectory(this.receiver.root,msg.inputFolder);
+      });
       case 'read':return this.local(p.kind,p.archive,(db,{current})=>{
         const chat=db.read(p.id);
         if(!chat)throw Error('记录不存在。');
         return {id:chat.id,status:chat.status,updated:chat.updated,current,
           partial:current&&chat.status==='running'?(p.kind==='mirror'?this.live.get(chat.id):this.active?.id===chat.id&&this.receiver?.activeClient?.db.dir===db.dir?this.active.partial:'')||'':'',
-          messages:chat.messages.map(({role,text,files,media,at})=>({role,text,at,media:media||[],files:(files||[]).map(({id,name,size})=>({id,name,size}))}))};
+          messages:chat.messages.map(({role,text,files,media,at,inputFolder})=>({role,text,at,inputFolder:p.kind==='inbox'&&current?inputFolder||'':'',media:media||[],files:(files||[]).map(({id,name,size})=>({id,name,size}))}))};
       });
       case 'ask':
       case 'cancelRemote':
       case 'download':{
+        if(op==='ask'&&p.peerId!==undefined&&p.peerId!==this.state().peerId)throw Error('配对已切换，请确认被控端后再发送。');
         if(p.id){
           const item=this.folders('mirror').find(x=>x.archive===p.archive&&x.current);
           if(!item)throw Error('该会话属于此前的配对，只可在本机查看。');
@@ -459,6 +467,7 @@ export class Desktop {
             if(this.sending)throw Error('正在发送。');
             const controller=this.sending=new AbortController();
             try{
+              if(p.media?.length)this.log.record(p.originals?'sendOriginal':'sendPreview');
               return await c.action('remote_ask',{prompt:p.prompt,id:p.id||undefined,wait:0,
                 media:p.media,originals:p.originals,sources:p.sources,signal:controller.signal,
                 progress:(bytes,size,waiting)=>this.event('upload',{bytes,size,waiting})});

@@ -72,6 +72,7 @@ export function projectTool(root,write,tool,args){
     }finally{fs.closeSync(fd);}
   }
   if(tool!=='project_write'||!write||typeof args.text!=='string'||Buffer.byteLength(args.text)>MAX)throw Error('未授权或文本过大');
+  if(/\.(?:png|jpe?g|gif|bmp|webp)$/i.test(rel))throw Error('文本工具不能写入图片文件。');
   const target=location(root,rel,true);
   if(fs.existsSync(target))checkFile(target);
   const tmp=path.join(path.dirname(target),'.lan-'+randomUUID());

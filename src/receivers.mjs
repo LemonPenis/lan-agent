@@ -30,6 +30,7 @@ export class Receivers{
     const client={record,placeholder,db,seen:0,windows:new Map(),activity:0,temporary:false,grants:new Set()};
     const approve=x=>app.approve(x,client);
     client.host=new Host({db,root,write,execute:app.options.execute,approve,
+      diagnose:(name,details)=>app.log.record(name,{...details,index:this.records.indexOf(client.record)+1}),
       log:detail=>app.event('activity',{detail,device:client.record.name})});
     client.archive=new ProjectArchive(root,app.home,approve,
       (text,done=false)=>app.event('zipActivity',{text:client.record.name+' · '+text,done}));

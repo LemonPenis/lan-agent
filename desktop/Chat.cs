@@ -146,7 +146,15 @@ namespace Lan {
     try{
       var media=chosen.Select(x=>x.item).ToArray();
       var sources=chosen.Select(x=>x.path).ToArray();
-      var result=await api.Call("ask",new{id=current,archive,prompt,media,sources,originals=chosen.Count>0&&IsChecked("Originals")});
+      bool originals=chosen.Count>0&&IsChecked("Originals");
+      if(!originals&&chosen.Any(x=>x.item.kind=="image")){
+        var info=await api.Call("status");
+        if(closing)return;
+        var choice=ChooseStorage((string)info.mode=="workspace-write");
+        if(!choice.HasValue){Note("已取消发送，附件和草稿已保留。");return;}
+        originals=choice.Value;
+      }
+      var result=await api.Call("ask",new{id=current,archive,prompt,media,sources,originals,peerId});
       current=result.id;archive="";updated="";signature="";
       Field("Draft").Clear();Field("Search").Clear();ClearMedia();
       Note("消息已送达。");
@@ -261,6 +269,15 @@ namespace Lan {
         var small=Text((role=="progress"?"进展   ":"")+content,13,role=="error"?"#B23B3B":"#607887");
         small.LineHeight=21;
         box.Children.Add(new Border{Child=small,BorderBrush=ColorOf("#B0C9CA"),BorderThickness=new Thickness(2,0,0,0),Padding=new Thickness(10,1,0,1)});
+      }
+      if(!Outgoing&&!archived&&role=="system"&&!String.IsNullOrEmpty((string)msg.inputFolder)){
+        string folder=msg.inputFolder;
+        var showInput=new Button{Content="打开原件目录",HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,6,0,1)};
+        showInput.Click+=async(s,e)=>await Run(async()=>{
+          string directory=await api.Call("inputDirectory",new{id,archive=group,folder});
+          OpenFolder(directory);
+        });
+        box.Children.Add(showInput);
       }
       foreach(dynamic file in msg.files){
         string fileId=file.id;

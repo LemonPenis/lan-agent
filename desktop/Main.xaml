@@ -67,7 +67,7 @@
        <Path Stroke="White" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"
         Data="M 4,12 L 1,12 1,1 15,1 15,5 M 9,8 L 22,8 22,19 9,19 Z M 1,17 L 5,17 5,8 9,8"/>
       </Border>
-      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.7.1"/></StackPanel>
+      <StackPanel Margin="11,0,0,0"><TextBlock Text="LAN Agent" FontFamily="Segoe UI" FontWeight="Bold" FontSize="19"/><TextBlock FontSize="11" Foreground="#738499" Text="远程项目  ·  0.7.2"/></StackPanel>
      </StackPanel>
      <RadioButton Name="NavGuide" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="快速开始"/>
      <RadioButton Name="NavHost" Style="{StaticResource Nav}" Tag="&#xE896;" Content="接收任务" IsChecked="True"/>
@@ -321,6 +321,10 @@
          <Border Name="WriteBox" BorderBrush="#B6D3CE" BorderThickness="1" CornerRadius="15" Padding="12,10,12,10" Background="#FCFEFE">
           <StackPanel>
            <ScrollViewer Name="Strip" Visibility="Collapsed" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,5"><StackPanel Name="Attachments" Orientation="Horizontal"/></ScrollViewer>
+           <StackPanel Name="MediaChoice" Visibility="Collapsed" Margin="3,2,0,7">
+            <CheckBox Name="Originals" Visibility="Collapsed" FontWeight="SemiBold" Foreground="#13695D" FontSize="13" Content="保存原件到被控端" ToolTip="授权后，原件和文件元数据会保留在被控端共享项目 LAN-Input 中。"/>
+            <TextBlock Name="MediaHint" Style="{StaticResource Small}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+           </StackPanel>
            <Grid>
             <TextBox Name="Draft" MinHeight="48" MaxHeight="120" Padding="3,2" BorderThickness="0" FontSize="15" AcceptsReturn="True" VerticalContentAlignment="Top" TextWrapping="Wrap" Background="Transparent" VerticalScrollBarVisibility="Auto" MaxLength="32000"/>
             <TextBlock Name="Hint" Foreground="#83969D" FontSize="14" TextWrapping="Wrap" Text="给被控端 Codex 发消息，也可粘贴图片或拖入视频…" Margin="6,3,5,0" IsHitTestVisible="False"/>
@@ -332,7 +336,7 @@
             <Button DockPanel.Dock="Right" Name="Send" Style="{StaticResource Primary}" ToolTip="发送 (Ctrl + Enter)" Padding="12,6" MinHeight="32"><StackPanel Orientation="Horizontal"><TextBlock Text="发送" FontSize="13"/><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74A;" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"/></StackPanel></Button>
             <TextBlock Name="Shortcut" DockPanel.Dock="Right" VerticalAlignment="Center" Text="Ctrl + Enter" Margin="8,0,12,0" FontSize="11" Foreground="#718793"/>
             <TextBlock Text="GPT-6.3 Astra  ·  极高" Name="Direct" FontSize="12" Foreground="#607A84" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
-            <CheckBox Name="Originals" Visibility="Collapsed" Margin="9,0,0,0" FontSize="12" VerticalAlignment="Center" Content="同时发送原件" ToolTip="仅在被控端可写时保存至项目 LAN-Input。默认只发送分析画面。"/>
+
            </DockPanel>
           </StackPanel>
          </Border>

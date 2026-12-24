@@ -72,7 +72,10 @@ namespace Lan {
          list.SelectedIndex=0;filling=false;
          Snap(dir,grid,p+"Wide",1190,836);
          chosen.Add(new Chosen{path=sample,item=picture});RenderAttachments();
+         if(!Shown("MediaChoice")||IsChecked("Originals"))throw new Exception("Missing media choice");
          Snap(dir,grid,p+"Attachment",1100,820);
+         Get<CheckBox>("Originals").IsChecked=true;
+         if(!Label("MediaHint").Text.Contains("LAN-Input"))throw new Exception("Missing save hint");
          var flow=Markdown("## 短视频画面分析\\n| 时间 | 画面 |\\n| --- | --- |\\n| 开场 | **标志** |\\n| 中段 | 主画面 |\\n\\n~~~js\\nconst a = 3;\\nreturn a;\\n~~~".Replace("\\n","\n"));
          if(!(flow is RichTextBox))throw new Exception("Markdown renderer failed");
          Get<StackPanel>("Messages").Children.Clear();Get<StackPanel>("Messages").Children.Add(flow);
@@ -94,7 +97,7 @@ namespace Lan {
      var samples=new object[]{
        new {id="one",name="书房笔记本",ip="10.23.4.51",auto=true,temporary=false,online=true,windowOpen=true,paused=false,seen=1L,busy=false},
        new {id="two",name="剪辑电脑",ip="10.23.4.53",auto=true,temporary=false,online=true,windowOpen=true,paused=false,seen=1L,busy=true},
-       new {id="three",name="客厅电脑",ip="10.23.4.59",auto=false,temporary=false,online=false,windowOpen=false,paused=false,seen=0L,busy=false}
+       new {id="three",name="剪辑电脑",ip="10.23.4.59",auto=false,temporary=false,online=false,windowOpen=false,paused=false,seen=0L,busy=false}
      };
      var bound=new {name="视频工作站",node="24.15.0",pairing=false,discovering=false,controllers=samples,peerName="",peer="",peerId="",direct=true,controller="STUDIO-PC",root=@"C:\Example",receiving=true,temporary=false,hasController=true,trusted=true,legacy=false,write=false,plugin="0.6.0",ip="10.23.4.50",ips=new[]{"10.23.4.50"}};
      Label("Match").Text="已配对";

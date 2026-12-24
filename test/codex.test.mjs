@@ -27,6 +27,7 @@ async function conversation(t,dshRoot){
   const env={HOME:dir,USERPROFILE:dir,CODEX_HOME:dir,LOCALAPPDATA:dir,APPDATA:dir};
   for(const k of ['Path','PATH','SystemRoot','WINDIR','ComSpec','TMP','TEMP','OS','PATHEXT','PROCESSOR_ARCHITECTURE']) if(process.env[k]) env[k]=process.env[k];
   const requests=[];
+  let cutoutNext=false;
   const server=http.createServer(async(req,res)=>{
     if(!req.url.endsWith('/responses')) {res.writeHead(404).end();return;}
     const chunks=[];
@@ -34,12 +35,15 @@ async function conversation(t,dshRoot){
     const payload=Buffer.concat(chunks).toString();
     requests.push(payload);
     const n=requests.length;
-    const item=n===1?{id:'fc_1',type:'function_call',name:'project_read',call_id:'call_1',arguments:JSON.stringify({path:'fixture.txt'})}:{id:'msg_'+n,type:'message',role:'assistant',phase:'final_answer',content:[{type:'output_text',text:'fixed reply '+n}]};
+    const cut=cutoutNext;
+    cutoutNext=false;
+    const item=cut?{id:'fc_cut',type:'function_call',name:'project_cutout',call_id:'call_cut',
+      arguments:JSON.stringify({image:1,polygons:[[[0,0],[999,0],[0,999]]]})}:n===1?{id:'fc_1',type:'function_call',name:'project_read',call_id:'call_1',arguments:JSON.stringify({path:'fixture.txt'})}:{id:'msg_'+n,type:'message',role:'assistant',phase:'final_answer',content:[{type:'output_text',text:'fixed reply '+n}]};
     res.writeHead(200,{'content-type':'text/event-stream'});
     const write=data=>res.write('event: '+data.type+'\ndata: '+JSON.stringify(data)+'\n\n');
     write({type:'response.created',response:{id:'r'+n,status:'in_progress',output:[]}});
-    write({type:'response.output_item.added',output_index:0,item:n===1?{...item,arguments:''}:{...item,content:[]}});
-    if(n===1)write({type:'response.function_call_arguments.delta',item_id:item.id,output_index:0,delta:item.arguments});
+    write({type:'response.output_item.added',output_index:0,item:n===1||cut?{...item,arguments:''}:{...item,content:[]}});
+    if(n===1||cut)write({type:'response.function_call_arguments.delta',item_id:item.id,output_index:0,delta:item.arguments});
     else write({type:'response.output_text.delta',item_id:item.id,output_index:0,content_index:0,delta:item.content[0].text});
     write({type:'response.output_item.done',output_index:0,item});
     write({type:'response.completed',response:{id:'r'+n,status:'completed',output:[item]}});
@@ -115,6 +119,19 @@ async function conversation(t,dshRoot){
     const visual=JSON.parse(requests[3]);
     assert.equal(visual.reasoning.effort,'xhigh');
     assert.ok(visual.input.some(x=>x.content?.some(c=>c.type==='input_image'&&c.image_url?.startsWith('data:image/'))));
+    const row=ui.list('mirror').find(x=>x.id===third.id);
+    await ui.handle('ask',{id:third.id,archive:row.archive,prompt:'继续看上一张图片'});
+    await host.active?.job;
+    assert.equal(db.read(third.id).status,'completed');
+    assert.ok(JSON.parse(requests[4]).input.some(x=>x.content?.some(c=>c.type==='input_image')));
+    cutoutNext=true;
+    let selection;
+    await runCodex({root:dir,write:true,prompt:'cut out the foreground',inputs:[{type:'image',url:'data:image/jpeg;base64,'+jpeg}],
+      cutout:async args=>{selection=args;return 'LAN-Output/test-transparency.png';},emit:()=>{},signal:new AbortController().signal},options);
+    assert.equal(selection?.image,1);
+    assert.deepEqual(selection.polygons,[[[0,0],[999,0],[0,999]]]);
+    assert.ok(requests[5].includes('project_cutout'));
+    assert.ok(requests[6].includes('LAN-Output/test-transparency.png'));
   }
 }
 

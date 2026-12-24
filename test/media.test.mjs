@@ -126,3 +126,29 @@ test('对本机测试视频取样，按时间顺序交给模型且支持发送�
   const dir=path.join(root,'LAN-Input');
   assert.deepEqual(fs.readFileSync(path.join(dir,fs.readdirSync(dir)[0],'1-sample one.mp4')),fs.readFileSync(file));
 });
+
+test('仅预览只在原会话复用，被拒附件、其他会话和停止接收后均不继承缓存',async t=>{
+  const turns=[];
+  const {sender,host,root,confirm}=await pair(t,false,async({inputs,cutout,emit})=>{
+    assert.equal(cutout,undefined);
+    turns.push(inputs.map(item=>item.url||item.text).join('\n'));emit('agent','已看图');
+  });
+  async function ask(args,choice='once'){
+    const next=confirm(),pending=sender.handle('ask',args);
+    await host.handle('decide',{token:(await next).token,choice});
+    await host.active?.job;
+    const sent=await pending;await sender.handle('sync');
+    return sender.list('mirror').find(x=>x.id===sent.id);
+  }
+  const first=await ask({prompt:'看这一张',media:[image]});
+  await ask({id:first.id,archive:first.archive,prompt:'新附件',media:[{...image,name:'未同意.jpg'}]},'deny');
+  await ask({prompt:'另起会话'});
+  await ask({id:first.id,archive:first.archive,prompt:'继续'});
+  assert.ok(!turns[1].includes('data:image'));
+  assert.ok(turns[2].includes(jpeg)&&!turns[2].includes('未同意'));
+  assert.deepEqual(fs.readdirSync(root),[]);
+  const cache=host.receiver.host.pictures.cache;
+  assert.ok(cache.size);
+  await host.stop();
+  assert.equal(cache.size,0);
+});

@@ -9,6 +9,7 @@ using System.Windows.Media;
 namespace Lan {
  internal partial class Shell {
   string machine="",deviceList="",environment="",network="",pluginMessage="";
+  readonly HashSet<string> listedNames=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   bool pairing,diagnosing,readingDevices;
   DateTime nextDevices=DateTime.MinValue;
   void SetupDevices(){
@@ -54,7 +55,7 @@ namespace Lan {
     try{
       var state=await api.Call(install?"install":"diagnose");
       ApplyLocal(state);
-      installed=(string)state.plugin=="0.7.1";
+      installed=(string)state.plugin=="0.7.2";
       string current=(string)state.plugin;
       pluginMessage=(string)state.version+"  ·  "+(current==""?"未安装操控端插件":("插件 "+current+((bool)state.enabled?"  ·  已启用":"  ·  待启用")));
       Btn("Install").Content=installed?"重新安装":current==""?"安装插件":"更新插件";
@@ -102,55 +103,75 @@ namespace Lan {
     RenderConnection(paired?state.connection:null);
   }
   void RenderDevices(object[] list){
+    if(list.Length>0)Label("LinkTitle").Text="操控端配对  ·  "+list.Length+" 条";
     string key=String.Join("|",list.Select(x=>{
       dynamic c=x;
       return String.Join("/",new object[]{c.id,c.name,c.ip,c.auto,c.temporary,c.online,c.busy,c.windowOpen,c.paused,c.online?0L:(long)c.seen,receiving});
     }));
     if(deviceList==key)return;
     deviceList=key;
+    // Names flag possible duplicates, but only the stored pairing ID is used for actions.
+    listedNames.Clear();
+    var duplicates=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach(dynamic c in list)if(!listedNames.Add((string)c.name))duplicates.Add((string)c.name);
     var panel=Get<StackPanel>("Controllers");panel.Children.Clear();
     foreach(dynamic c in list){
       string id=c.id,name=c.name,ip=c.ip;
       bool enabled=c.auto,online=c.online,busyNow=c.busy;
+      string number="#"+(panel.Children.Count+1);
+      bool duplicate=duplicates.Contains(name);
+      string address=String.IsNullOrEmpty(ip)?"暂无地址":(receiving&&online?"当前地址 ":"上次地址 ")+ip;
+      string status=!receiving?"未接收":busyNow?"忙碌":online?((bool)c.windowOpen?"在线":"近期活跃"):(long)c.seen>0?"连接中断":"等待联系";
+      string target=number+"  「"+name+"」\n"+status+"  ·  "+address;
+      if(duplicate)target+="\n存在同名配对，请核对序号和地址。";
       var line=new DockPanel{LastChildFill=true,Margin=new Thickness(0,5,0,5)};
       var remove=new Button{Content="移除",Foreground=ColorOf("#AC3937"),Padding=new Thickness(11,6,11,6),Margin=new Thickness(8,0,0,0),VerticalAlignment=VerticalAlignment.Center};
       var toggle=new Button{Content=enabled?"关闭直连":"开启直连",Padding=new Thickness(12,6,12,6),VerticalAlignment=VerticalAlignment.Center};
       if(!enabled)toggle.Style=(Style)win.FindResource("Primary");
-      remove.Click+=async(s,e)=>await Run(()=>ManageDevice(id,name,"remove"));
-      toggle.Click+=async(s,e)=>await Run(()=>ManageDevice(id,name,enabled?"confirm":"direct"));
+      remove.Click+=async(s,e)=>await Run(()=>ManageDevice(id,name,target,"remove"));
+      toggle.Click+=async(s,e)=>await Run(()=>ManageDevice(id,name,target,enabled?"confirm":"direct"));
       DockPanel.SetDock(remove,Dock.Right);line.Children.Add(remove);
       DockPanel.SetDock(toggle,Dock.Right);line.Children.Add(toggle);
-      string status=!receiving?"未接收":busyNow?"忙碌":online?((bool)c.windowOpen?"在线":"近期活跃"):(long)c.seen>0?"连接中断":"等待联系";
       var badge=Text("●  "+status,12,busyNow?"#A65A18":online?"#087568":"#748592");
       badge.VerticalAlignment=VerticalAlignment.Center;badge.Margin=new Thickness(10,0,18,0);
       DockPanel.SetDock(badge,Dock.Right);line.Children.Add(badge);
       var details=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+      var heading=new DockPanel();
+      var index=Text(number,12,"#62798A");
+      index.ToolTip="对应诊断日志中的操控端序号，移除配对后会重新编号。";
+      index.Margin=new Thickness(0,0,9,0);index.VerticalAlignment=VerticalAlignment.Center;
+      DockPanel.SetDock(index,Dock.Left);heading.Children.Add(index);
+      if(duplicate){
+        var warning=Text("同名 · 不同配对",12,"#90571A");
+        warning.ToolTip="每条配对有独立的授权和会话。请核对最近地址和在线状态，不能只凭名称判断设备。";
+        warning.Margin=new Thickness(6,0,4,0);warning.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(warning,Dock.Right);heading.Children.Add(warning);
+      }
       var title=Text(name,14,"#193747");title.FontWeight=FontWeights.SemiBold;
-      title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=name;
-      details.Children.Add(title);
+      title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=target;
+      heading.Children.Add(title);details.Children.Add(heading);
       string last="";
       if(receiving&&!online&&(long)c.seen>0)
         last="   ·   上次联系 "+new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddMilliseconds((long)c.seen).ToLocalTime().ToString("HH:mm:ss");
       if((bool)c.paused)last="   ·   会话暂停";
-      string address=ip!=""?"   ·   "+ip:"   ·   暂无地址";
-      var sub=Text((enabled?"已允许直连":(bool)c.temporary?"临时信任":"逐次确认")+address+last,12,"#62798A");
+      var sub=Text((enabled?"已允许直连":(bool)c.temporary?"临时信任":"逐次确认")+"   ·   "+address+last,12,"#62798A");
       sub.Margin=new Thickness(0,3,0,0);details.Children.Add(sub);line.Children.Add(details);
       panel.Children.Add(new Border{BorderBrush=ColorOf("#E5EBF0"),BorderThickness=new Thickness(0,1,0,0),Padding=new Thickness(0,5,0,2),Child=line});
     }
   }
-  async Task ManageDevice(string id,string name,string mode){
+  async Task ManageDevice(string id,string name,string target,string mode){
     if(settingLink||reconnecting||active||approval!=""||busy>1)throw new Exception("请等待当前操作完成。");
     if(mode=="direct"){
       string access=IsChecked("Writable")?"可读写项目并接收原件":"只读";
-      if(!Confirm("允许「"+name+"」在线直连？\n\n"+Field("Folder").Text+"\n权限为"+access+"。\n\n以后打开本窗口，这台电脑就可以直接使用本机 Codex 额度。整包下载仍需单独确认。"))return;
+      if(!Confirm("允许以下配对在线直连？\n\n"+target+"\n\n"+Field("Folder").Text+"\n权限为"+access+"。\n\n以后打开本窗口，这台电脑就可以直接使用本机 Codex 额度。整包下载仍需单独确认。"))return;
       if(!receiving){
         if(direct){paused=false;await RestoreAfterPause();}
         else{await Start(false,true,id);return;}
       }
     }
-    if(mode=="remove"&&!Confirm("移除「"+name+"」的配对并立即停止其访问？其他设备和历史记录保留。"))return;
+    if(mode=="remove"&&!Confirm("移除以下配对并立即撤销其访问权限？\n\n"+target+"\n\n其他配对和历史记录将保留。"))return;
     Apply(await api.Call("manage",new{id,action=mode}));
-    string message=mode=="remove"?"已移除此电脑。":mode=="direct"?"已开启直连。":"已恢复逐次确认。";
+    string message=mode=="remove"?"已移除此配对。":mode=="direct"?"已开启直连。":"已恢复逐次确认。";
     Label("Activity").Text=name+"  ·  "+message;Note(message);
   }
   async Task RefreshDevices(){
